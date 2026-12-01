@@ -1,5 +1,6 @@
 // アルファベット なぞりっこ：絵のある字（小文字）と その3つの 英単語（img/abc/字1〜3.png）。大文字も 同じ 絵を つかう
 // tools/build-hiragana-pics.py で 作る。手で なおさない
 const PICS_ABC = {
-
+  "a": ["apple", "ant", "airplane"],
+  "b": ["bear", "banana", "ball"]
 };
