@@ -20,5 +20,7 @@ const PICS_ABC = {
   "q": ["queen", "quilt", "question mark"],
   "r": ["rabbit", "rocket", "rainbow"],
   "s": ["sun", "star", "snake"],
-  "t": ["tiger", "tomato", "train"]
+  "t": ["tiger", "tomato", "train"],
+  "u": ["umbrella", "unicorn", "uniform"],
+  "v": ["violin", "volcano", "vase"]
 };
