@@ -10,5 +10,7 @@ const PICS_ABC = {
   "g": ["grapes", "guitar", "gorilla"],
   "h": ["hat", "horse", "house"],
   "i": ["ice cream", "igloo", "insect"],
-  "j": ["juice", "jam", "jellyfish"]
+  "j": ["juice", "jam", "jellyfish"],
+  "k": ["koala", "kangaroo", "key"],
+  "l": ["lion", "lemon", "leaf"]
 };
