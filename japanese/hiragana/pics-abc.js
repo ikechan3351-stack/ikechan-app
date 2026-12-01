@@ -22,5 +22,7 @@ const PICS_ABC = {
   "s": ["sun", "star", "snake"],
   "t": ["tiger", "tomato", "train"],
   "u": ["umbrella", "unicorn", "uniform"],
-  "v": ["violin", "volcano", "vase"]
+  "v": ["violin", "volcano", "vase"],
+  "w": ["watch", "whale", "watermelon"],
+  "x": ["fox", "box", "xylophone"]
 };
