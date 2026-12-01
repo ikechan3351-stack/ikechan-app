@@ -84,7 +84,12 @@
   .ji .stamp { position: absolute; right: -4px; top: -6px; font-size: clamp(.9rem, 2.2vw, 1.3rem); }
   .colhead .short { display: none; }
   @media (max-width: 600px) { .colhead .full { display: none; } .colhead .short { display: inline; font-size: 1rem; } .colhead { min-height: 0; } .table { gap: 4px; } }
-  .kanatabs { display: flex; gap: 8px; justify-content: center; }
+  .kanatabs { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  /* アルファベットの 表：よこに ならべる */
+  .abc-rows { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 640px; }
+  .arow { display: flex; gap: 6px; align-items: center; }
+  .arow .colhead { width: clamp(44px, 12vw, 84px); flex: none; min-height: 0; align-self: stretch; }
+  .arow .ji { flex: 1 1 0; min-width: 0; max-width: 72px; font-family: var(--ui); }
   .ktab { border: none; border-radius: 999px; background: #fff4f8; padding: 10px 26px; font-size: 1.25rem; font-weight: bold; box-shadow: 0 0 0 2px #f6cfdd inset; }
   .ktab.on { background: var(--pink); color: #fff; box-shadow: 0 4px 0 var(--pink-d); }
   h3.sec { margin: 6px 0 -4px; align-self: center; font-size: 1.05rem; color: var(--pink-d); border-bottom: 3px dotted #f6b9cf; padding: 0 10px 2px; }
@@ -105,6 +110,13 @@
   .wbox svg, .wbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .wbox canvas { touch-action: none; cursor: crosshair; }
   .guide { stroke: #f6cfdd; stroke-width: .6; stroke-dasharray: 2 2; }
+  /* アルファベットの 4本線（3本めの 基線は 赤く こく） */
+  .guide.l4 { stroke: #a9cdea; stroke-width: .7; stroke-dasharray: none; }
+  .guide.l4.base { stroke: #ef8a8a; stroke-width: 1; }
+  /* アルファベットは 字が 小さいので 線を ほそく */
+  svg.abc .stk.base, svg.abc .stk.next { stroke-width: 6; }
+  svg.abc .stk.ink, svg.abc .stk.hint { stroke-width: 5; }
+  svg.abc .stk.faint { stroke-width: 4; }
   .stk { fill: none; stroke-linecap: round; stroke-linejoin: round; }
   .stk.base { stroke: #ececec; stroke-width: 8; }
   .stk.next { stroke: #ffd2a8; stroke-width: 8; }
@@ -234,6 +246,8 @@
     .p-box { width: 24mm; height: 24mm; border: 1px solid #999; position: relative; }
     .p-box svg { width: 100%; height: 100%; display: block; }
     .p-box .guide { stroke: #ccc; stroke-width: .5; }
+    .p-box .guide.l4 { stroke: #999; stroke-dasharray: none; }
+    .p-box .guide.l4.base { stroke: #d55; stroke-width: .8; }
     .p-box .stk.ink { stroke: #000; stroke-width: 4; }
     .p-box .stk.trace { stroke: #bbb; stroke-width: 4; }
     .p-box .snum { fill: #d00; font-size: 8px; }
@@ -250,12 +264,13 @@
   </div>
 </div>
 <div class="wrap"><div class="card" id="view"></div></div>
-<div class="credit">ひらがな なぞりっこ　書きじゅんのデータ：<a href="https://kanjivg.tagaini.net/" target="_blank" rel="noopener">KanjiVG</a>（CC BY-SA 3.0）　声：<a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX:四国めたん</a></div>
+<div class="credit"><span id="appName">ひらがな なぞりっこ</span><span id="abcCredit" style="display:none">　英語の声：ブラウザの読み上げ</span><span id="kanaCredit">　書きじゅんのデータ：<a href="https://kanjivg.tagaini.net/" target="_blank" rel="noopener">KanjiVG</a>（CC BY-SA 3.0）　声：<a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX:四国めたん</a></span></div>
 <div id="print"></div>
 
 <script src="hiragana/strokes.js"></script>
 <script src="hiragana/strokes-daku.js"></script>
 <script src="hiragana/strokes-kata.js"></script>
+<script src="hiragana/strokes-abc.js"></script>
 <script src="hiragana/pics.js"></script>
 <script src="hiragana/voice.js"></script>
 <script src="hiragana/voice-phrase.js"></script>
@@ -285,18 +300,31 @@ const KANA = {
       ['ちいさい じ・のばす ぼう', [['ちいさい ッ', 'ッ'], ['ャ・ュ・ョ', 'ャュョ'], ['のばす ぼう', 'ー']]],
     ],
   },
+  // アルファベット（英語）：表は よこに ならべる。行は 5字ずつ（さいごだけ 6字）
+  abc: {
+    label: 'アルファベット', secs: ['ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'].map((az, i) =>
+      [i ? 'こもじ（small letters）' : 'おおもじ（capital letters）', [0, 5, 10, 15, 20].map(a => { const ks = az.slice(a, a === 20 ? 26 : a + 5); return [ks[0] + '〜' + ks[ks.length - 1], ks]; })]),
+  },
 };
+const isAbc = k => /^[A-Za-z]$/.test(k);
+const abcMode = () => S.kana === 'abc';
+// 画面の 名前（アルファベットの ときは「アルファベット なぞりっこ」）
+const appName = () => abcMode() ? 'アルファベット なぞりっこ' : 'ひらがな なぞりっこ';
+// 字の セットの きりかえボタン（ゲームと「えを けそう」は ひらがな・カタカナ だけ）
+const kanaTabs = (ids = Object.keys(KANA)) => `<div class="kanatabs">${ids.map(id => `<button class="ktab${id === S.kana ? ' on' : ''}" data-kana="${id}">${KANA[id].label}</button>`).join('')}</div>`;
 // 行を 1れつに ならべた もの（つぎの行へ すすむときに つかう）
 Object.values(KANA).forEach(set => {
   set.rows = set.secs.flatMap(([t, rows], si) => rows.map(([name, ks]) => ({ name, ks: [...ks], sec: si })));
   set.all = set.rows.flatMap(r => r.ks.filter(Boolean));
 });
 let ROWS = KANA.hira.rows, ALL = KANA.hira.all;
-function setKana(id) { S.kana = id; ROWS = KANA[id].rows; ALL = KANA[id].all; }
+function setKana(id) { S.kana = id; ROWS = KANA[id].rows; ALL = KANA[id].all; drawName(); }
+function drawName() { document.title = appName(); const n = document.getElementById('appName'); if (n) n.textContent = appName();
+  document.getElementById('abcCredit').style.display = abcMode() ? '' : 'none'; document.getElementById('kanaCredit').style.display = abcMode() ? 'none' : ''; }
 const kanaOf = k => Object.keys(KANA).find(id => KANA[id].all.includes(k));
 const SMALL = 'っゃゅょッャュョ';
 // 読み上げ：小さい字と のばす ぼうは 名前で よむ
-const sayName = k => k === 'ー' ? 'のばす ぼう' : SMALL.includes(k) ? 'ちいさい ' + String.fromCharCode(k.charCodeAt(0) + 1) : k;
+const sayName = k => isAbc(k) ? k.toUpperCase() + '.' : k === 'ー' ? 'のばす ぼう' : SMALL.includes(k) ? 'ちいさい ' + String.fromCharCode(k.charCodeAt(0) + 1) : k;
 // 字：[絵, ことば]（ことばの中の その字を 色でしめす）。ない字は、絵なしで 字だけ 出す
 const WORDS = {
   'あ': ['🐜', 'あり'], 'い': ['🐶', 'いぬ'], 'う': ['🐰', 'うさぎ'], 'え': ['🚉', 'えき'], 'お': ['🍙', 'おにぎり'],
@@ -332,6 +360,15 @@ const WORDS = {
   'パ': ['🍍', 'パイナップル'], 'ピ': ['🎹', 'ピアノ'], 'プ': ['🍮', 'プリン'], 'ペ': ['🐧', 'ペンギン'], 'ポ': ['📮', 'ポスト'],
   'ッ': ['🤖', 'ロボット'], 'ャ': ['👕', 'シャツ'], 'ュ': ['🧃', 'ジュース'], 'ョ': ['🍫', 'チョコレート'], 'ー': ['🍛', 'カレー'],
 };
+// アルファベット：小文字ごとの [絵, 英単語]。大文字は 頭文字を 大きくして 出す（Apple）
+const WORDS_EN = {
+  a: ['🍎', 'apple'], b: ['🐻', 'bear'], c: ['🐱', 'cat'], d: ['🐶', 'dog'], e: ['🥚', 'egg'], f: ['🐟', 'fish'],
+  g: ['🍇', 'grapes'], h: ['🎩', 'hat'], i: ['🍦', 'ice cream'], j: ['🧃', 'juice'], k: ['🐨', 'koala'], l: ['🦁', 'lion'],
+  m: ['🐵', 'monkey'], n: ['👃', 'nose'], o: ['🐙', 'octopus'], p: ['🐷', 'pig'], q: ['👸', 'queen'], r: ['🐰', 'rabbit'],
+  s: ['☀️', 'sun'], t: ['🐯', 'tiger'], u: ['☂️', 'umbrella'], v: ['🎻', 'violin'], w: ['⌚', 'watch'], x: ['🦊', 'fox'],
+  y: ['🪀', 'yo-yo'], z: ['🦓', 'zebra'],
+};
+const enWord = k => { const w = WORDS_EN[k.toLowerCase()]; if (!w) return ''; return k === k.toUpperCase() && w[1][0] === k.toLowerCase() ? k + w[1].slice(1) : w[1]; };
 const PENS = [['#e8679a', 'ピンク'], ['#4aa3e0', 'みずいろ'], ['#3fb592', 'みどり'], ['#f08a34', 'オレンジ'], ['#9b6bd6', 'むらさき']];
 const PRAISE = ['じょうず！', 'すごい！', 'きれいに かけたね！', 'ばっちり！', 'はなまる！'];
 
@@ -353,12 +390,20 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 let cleanup = () => {};
 
 // ───────── 音 ─────────
-let jaVoice = null;
-function pickVoice() { try { jaVoice = speechSynthesis.getVoices().find(v => /^ja/i.test(v.lang)) || null; } catch (e) {} }
+let jaVoice = null, enVoice = null;
+function pickVoice() {
+  try {
+    const vs = speechSynthesis.getVoices();
+    jaVoice = vs.find(v => /^ja/i.test(v.lang)) || null;
+    enVoice = vs.find(v => /^en[-_]US/i.test(v.lang)) || vs.find(v => /^en/i.test(v.lang)) || null;
+  } catch (e) {}
+}
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 // 読み上げ：VOICEVOX（四国めたん）の音声があれば それを、なければ ブラウザの声で よむ
 let voiceAudio = null;
 function speak(text) {
+  // 英語（アルファベット・英単語）は ブラウザの 英語の 声で よむ
+  if (/^[\x00-\x7f]+$/.test(text)) { if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; } ttsSpeak(text, 'en'); return; }
   const t0 = String(text).replace(/\s+/g, '');
   // カタカナの ことばは、同じ よみの ひらがなの 音声でも よめる（パンダ → ぱんだ）
   const id = typeof VOICE !== 'undefined' && (VOICE[t0] || VOICE[t0.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))]);
@@ -372,12 +417,13 @@ function speak(text) {
   }
   ttsSpeak(text);
 }
-function ttsSpeak(text) {
+function ttsSpeak(text, lang) {
   if (!('speechSynthesis' in window)) return;
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ja-JP'; u.rate = 0.8; u.pitch = 1.2; if (jaVoice) u.voice = jaVoice;
+    if (lang === 'en') { u.lang = 'en-US'; u.rate = 0.8; u.pitch = 1.1; if (enVoice) u.voice = enVoice; }
+    else { u.lang = 'ja-JP'; u.rate = 0.8; u.pitch = 1.2; if (jaVoice) u.voice = jaVoice; }
     speechSynthesis.speak(u);
   } catch (e) {}
 }
@@ -426,10 +472,10 @@ function showStart() {
   cleanup(); drawModeChip(); setURL();
   view.innerHTML = `
     <div class="mascot">🐰</div>
-    <h1>ひらがな なぞりっこ<small>なぞって かいて、ひらがな・カタカナを おぼえよう</small></h1>
+    <h1>${appName()}<small>${abcMode() ? 'なぞって かいて、アルファベットを おぼえよう' : 'なぞって かいて、ひらがな・カタカナを おぼえよう'}</small></h1>
     <p class="lead">どれに する？</p>
     <div class="start-modes">
-      <button class="bigmode er" data-m="erase"><span class="ic">🧽</span>なぞって えを けそう<small>かきじゅんどおりに なぞると<br>えが ポンポン きえるよ</small></button>
+      ${abcMode() ? '' : `<button class="bigmode er" data-m="erase"><span class="ic">🧽</span>なぞって えを けそう<small>かきじゅんどおりに なぞると<br>えが ポンポン きえるよ</small></button>`}
       <button class="bigmode st" data-m="student"><span class="ic">🧒</span>ひとりで れんしゅう<small>こえと うさぎさんが<br>おしえてくれるよ</small></button>
       <button class="bigmode tc" data-m="teacher"><span class="ic">🧑‍🏫</span>せんせいと いっしょに<small>電子黒板用。字が大きく、<br>書きじゅんは タップで1画ずつ</small></button>
     </div>`;
@@ -443,24 +489,29 @@ function showStart() {
 
 // ───────── 50音表 ─────────
 function showTable() {
+  if (erase() && abcMode()) setKana('hira');
   cleanup(); drawModeChip(); setURL();
   const set = KANA[S.kana];
   if (erase()) store.erase = store.erase || {};
   const done = k => erase() ? store.erase[k] : store.stamps[k];
   const n = ALL.filter(k => done(k)).length;
   let ri = 0;
-  const secHtml = set.secs.map(([title, rows]) => {
+  const jiBtn = (k, i) => k ? `<button class="ji${PICS[k] ? ' haspic' : ''}${erase() && !canErase(k) ? ' nopic' : ''}${done(k) ? ' done' : ''}" data-row="${i}" data-k="${k}" aria-label="${k}"><span class="k">${k}</span>${PICS[k] ? `<img src="${picSrc(k, picNo[k] || 0)}" alt="" loading="lazy">` : ''}${done(k) ? `<span class="stamp">${erase() ? '✨' : '🌸'}</span>` : ''}</button>`
+    : '<span class="ji empty"></span>';
+  // アルファベットは よこ書きなので、行を よこに ならべる
+  const secHtml = abcMode() ? set.secs.map(([title, rows]) => `<h3 class="sec">${title}</h3><div class="abc-rows">${rows.map(() => { const r = set.rows[ri], i = ri++;
+    return `<div class="arow"><button class="colhead" data-row="${i}">${r.name}</button>${r.ks.map(k => jiBtn(k, i)).join('')}</div>`; }).join('')}</div>`).join('')
+    : set.secs.map(([title, rows]) => {
     const cols = rows.map(() => { const r = set.rows[ri], i = ri++; return `<div class="col">
       <button class="colhead" data-row="${i}"><span class="full">${r.name}</span><span class="short">${r.ks.find(Boolean)}</span></button>
-      ${r.ks.map(k => k ? `<button class="ji${PICS[k] ? ' haspic' : ''}${erase() && !canErase(k) ? ' nopic' : ''}${done(k) ? ' done' : ''}" data-row="${i}" data-k="${k}" aria-label="${k}"><span class="k">${k}</span>${PICS[k] ? `<img src="${picSrc(k, picNo[k] || 0)}" alt="" loading="lazy">` : ''}${done(k) ? `<span class="stamp">${erase() ? '✨' : '🌸'}</span>` : ''}</button>`
-        : '<span class="ji empty"></span>').join('')}
+      ${r.ks.map(k => jiBtn(k, i)).join('')}
     </div>`; }).join('');
     const hasPic = rows.some(([, ks]) => [...ks].some(k => PICS[k]));
     return `<h3 class="sec">${title}</h3><div class="table${hasPic ? ' pics' : ''}" style="grid-template-columns:repeat(${rows.length},minmax(0,1fr));max-width:${rows.length * 88}px">${cols}</div>`;
   }).join('');
   if (erase()) {
     view.innerHTML = `
-    <div class="kanatabs">${Object.entries(KANA).map(([id, k]) => `<button class="ktab${id === S.kana ? ' on' : ''}" data-kana="${id}">${k.label}</button>`).join('')}</div>
+    ${kanaTabs(['hira', 'kata'])}
     <h1>🧽 なぞって えを けそう<small>かきじゅんどおりに なぞると、えが きえるよ</small></h1>
     <p class="lead">けしたい 字を えらんでね</p>
     ${secHtml}
@@ -471,10 +522,10 @@ function showTable() {
     return;
   }
   view.innerHTML = `
-    <div class="kanatabs">${Object.entries(KANA).map(([id, k]) => `<button class="ktab${id === S.kana ? ' on' : ''}" data-kana="${id}">${k.label}</button>`).join('')}</div>
-    <button class="btn main gamebtn" id="gameBtn">🎈 ことば ゲームで あそぶ</button>
+    ${kanaTabs()}
+    ${abcMode() ? `<h1>${appName()}<small>4ほんの せんに あわせて かこう</small></h1>` : '<button class="btn main gamebtn" id="gameBtn">🎈 ことば ゲームで あそぶ</button>'}
     <p class="lead">れんしゅうする 字を えらんでね</p>
-    <p class="sub">うえの <b>〇ぎょう</b> を おすと、その ぎょうを じゅんばんに れんしゅうできるよ</p>
+    <p class="sub">${abcMode() ? 'ひだりの <b>A〜E</b> などを おすと、その 字を じゅんばんに れんしゅうできるよ' : 'うえの <b>〇ぎょう</b> を おすと、その ぎょうを じゅんばんに れんしゅうできるよ'}</p>
     ${secHtml}
     <p class="count">🌸 かけた${set.label}：${n} ／ ${ALL.length}${n === ALL.length ? '　ぜんぶ かけたね！🎉' : ''}</p>
     <div class="tools">
@@ -485,7 +536,7 @@ function showTable() {
   view.querySelectorAll('.ktab').forEach(b => b.onclick = () => { setKana(b.dataset.kana); showTable(); });
   view.querySelectorAll('.colhead').forEach(b => b.onclick = () => { const r = +b.dataset.row; openChar(r, ROWS[r].ks.find(Boolean)); });
   view.querySelectorAll('.ji[data-k]').forEach(b => b.onclick = () => openChar(+b.dataset.row, b.dataset.k));
-  view.querySelector('#gameBtn').onclick = showGameMenu;
+  if (view.querySelector('#gameBtn')) view.querySelector('#gameBtn').onclick = showGameMenu;
   view.querySelector('#printBtn').onclick = () => printSheet(view.querySelector('#prow').value);
   const rb = view.querySelector('#resetBtn');
   if (rb) rb.onclick = () => { if (confirm(`あつめた ${set.label}の スタンプを ぜんぶ けしますか？`)) { ALL.forEach(k => delete store.stamps[k]); save(); showTable(); } };
@@ -497,25 +548,30 @@ function openChar(row, k, tab) {
   S.row = row; S.k = k; showPractice(tab || 'see');
 }
 
+// ますの 線：かなは 十字の 点線、アルファベットは 英語ノートの 4本線
+const guideSvg = k => isAbc(k) ? [12, 40, 68, 96].map(y => `<line class="guide l4${y === 68 ? ' base' : ''}" x1="0" y1="${y}" x2="109" y2="${y}"/>`).join('')
+  : '<line class="guide" x1="54.5" y1="0" x2="54.5" y2="109"/><line class="guide" x1="0" y1="54.5" x2="109" y2="54.5"/>';
 function strokeSvg(k, cls, opt = {}) {
   const st = STROKES[k]; if (!st) return '';
-  const guide = opt.guide === false ? '' : '<line class="guide" x1="54.5" y1="0" x2="54.5" y2="109"/><line class="guide" x1="0" y1="54.5" x2="109" y2="54.5"/>';
+  const guide = opt.guide === false ? '' : guideSvg(k);
   const paths = st.s.map((d, i) => `<path class="stk ${typeof cls === 'function' ? cls(i) : cls}" data-i="${i}" d="${d}"/>`).join('');
   const nums = opt.nums ? st.n.map((p, i) => `<text class="snum" x="${p[0]}" y="${p[1]}">${i + 1}</text>`).join('') : '';
-  return `<svg viewBox="0 0 109 109" xmlns="${SVGNS}">${guide}${paths}${nums}</svg>`;
+  return `<svg viewBox="0 0 109 109" xmlns="${SVGNS}"${isAbc(k) ? ' class="abc"' : ''}>${guide}${paths}${nums}</svg>`;
 }
 
 // 絵とことば：絵のある字は 3つの絵から えらべる（PICS・img/字1〜3.png）。まだの字は 絵文字（WORDS）
 const picNo = {};
-const picWord = k => PICS[k] ? PICS[k][picNo[k] || 0] : WORDS[k] ? WORDS[k][1] : '';
+const picWord = k => isAbc(k) ? enWord(k) : PICS[k] ? PICS[k][picNo[k] || 0] : WORDS[k] ? WORDS[k][1] : '';
+const picEmoji = k => isAbc(k) ? (WORDS_EN[k.toLowerCase()] || [''])[0] : WORDS[k] ? WORDS[k][0] : '';
 const picSrc = (k, i) => `hiragana/img/${encodeURIComponent(k + (i + 1))}.png`;
 function drawWord(k) {
   const box = view.querySelector('#word'), word = picWord(k), n = picNo[k] || 0;
-  const wordHtml = word ? esc(word).replace(k, `<b>${k}</b>`) : `<b>${k}</b>`;
-  const pic = PICS[k] ? `<img class="pic" src="${picSrc(k, n)}" alt="${esc(word)}">` : `<span class="em">${WORDS[k] ? WORDS[k][0] : '🔤'}</span>`;
+  // アルファベットは 大文字・小文字を くべつせずに、さいしょに でてくる その字を 色に する
+  const wordHtml = word ? (isAbc(k) ? esc(word).replace(new RegExp(k, 'i'), m => `<b>${m}</b>`) : esc(word).replace(k, `<b>${k}</b>`)) : `<b>${k}</b>`;
+  const pic = PICS[k] ? `<img class="pic" src="${picSrc(k, n)}" alt="${esc(word)}">` : `<span class="em">${picEmoji(k) || '🔤'}</span>`;
   box.innerHTML = `<button id="wordBtn">${pic}<span class="w">${wordHtml}</span><span class="say" style="display:block">${word ? '🔊 おすと よむよ' : 'あまり つかわない 字だよ'}</span></button>`
     + (PICS[k] ? `<div class="thumbs">${PICS[k].map((w, i) => `<button class="${i === n ? 'on' : ''}" data-i="${i}" aria-label="${esc(w)}"><img src="${picSrc(k, i)}" alt=""></button>`).join('')}</div>` : '');
-  box.querySelector('#wordBtn').onclick = () => speak(word ? word.replace(/\s+/g, '') : sayName(k));
+  box.querySelector('#wordBtn').onclick = () => speak(word ? (isAbc(k) ? word : word.replace(/\s+/g, '')) : sayName(k));
   box.querySelectorAll('.thumbs button').forEach(b => b.onclick = () => {
     picNo[k] = +b.dataset.i; drawWord(k); speak(picWord(k).replace(/\s+/g, ''));
   });
@@ -578,6 +634,7 @@ function bindWrite(firstTab) {
   function see() {
     title.textContent = teacher() ? `「${k}」の 書きじゅん` : 'かきじゅんを みてみよう';
     bubble(teacher() ? '「1かくずつ」で、みんなで そらがき しよう'
+      : isAbc(k) ? `${k === k.toUpperCase() ? 'おおもじ' : 'こもじ'}の「${k}」は ${st.s.length}かく。4ほんの せんの どこに かくかも よく みてね`
       : SMALL.includes(k) ? `ちいさい「${String.fromCharCode(k.charCodeAt(0) + 1)}」は、ますの みぎうえに ちいさく かくよ。ばしょも よく みてね`
       : k === 'ー' ? 'のばす ぼうは たてに まっすぐ。うえから したへ かくよ'
       : /[\u3099\u309A]/.test(k.normalize('NFD')) ? `「${k}」は ${st.s.length}かく。てんてん・まるは さいごに かくよ`
@@ -670,9 +727,26 @@ function bindWrite(firstTab) {
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const near = (pt, line) => line.reduce((m, q) => Math.min(m, dist(pt, q)), 1e9);
   const sample = p => { const L = p.getTotalLength(), n = Math.max(6, Math.round(L / 4)); return Array.from({ length: n + 1 }, (_, i) => { const q = p.getPointAtLength(L * i / n); return [q.x, q.y]; }); };
+  // 線の とちゅう（長さの 割合 t の ところ）の 点
+  const along = (line, t) => {
+    let total = 0; for (let i = 1; i < line.length; i++) total += dist(line[i - 1], line[i]);
+    let goal = total * t;
+    for (let i = 1; i < line.length; i++) { const d = dist(line[i - 1], line[i]); if (goal <= d && d) { const r = goal / d; return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * r, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * r]; } goal -= d; }
+    return line[line.length - 1];
+  };
   function match(drawn, path, tol) {
     const ref = sample(path), L = path.getTotalLength();
     if (drawn.length < 2) drawn = [drawn[0], drawn[0]];
+    // i・j の 点：ちょんと さわれば よい
+    if (L < 4) { const ok = drawn.every(q => dist(q, ref[0]) < tol + 4); return { ok, reversed: false, shapeOk: ok }; }
+    // アルファベットは 字が 小さいので、とちゅうの 点も くらべて、まわる 向き（o は 左まわり など）も たしかめる
+    if (isAbc(k)) {
+      const inOrder = [.25, .5, .75].every(t => dist(along(drawn, t), along(ref, t)) < tol * 1.8 + 4);
+      if (!inOrder) { const r = matchBase(drawn, ref, L, tol); return { ok: false, reversed: r.reversed, shapeOk: r.shapeOk }; }
+    }
+    return matchBase(drawn, ref, L, tol);
+  }
+  function matchBase(drawn, ref, L, tol) {
     let len = 0; for (let i = 1; i < drawn.length; i++) len += dist(drawn[i - 1], drawn[i]);
     const startOk = dist(drawn[0], ref[0]) < tol + 5;
     const endOk = dist(drawn[drawn.length - 1], ref[ref.length - 1]) < tol + 7;
@@ -686,7 +760,7 @@ function bindWrite(firstTab) {
   // ☝️ なぞる ／ ✍️ かく（どちらも 1画ずつ、書きじゅんどおりか しらべる）
   function practice(kind) {
     const isTrace = kind === 'trace';
-    const tol = isTrace ? 15 : 19;
+    const tol = isAbc(k) ? (isTrace ? 11 : 14) : (isTrace ? 15 : 19);   // アルファベットは 字が 小さいので きびしめ
     title.textContent = isTrace ? '● から なぞろう！' : 'みないで かいて みよう！';
     bubble(isTrace ? 'みどりの ● から、オレンジの せんを なぞってね' : 'おてほんは かくれているよ。かきじゅんに きをつけてね');
     tabs.forEach(t => t.classList.remove('glow'));
@@ -694,7 +768,7 @@ function bindWrite(firstTab) {
     const svg = box.querySelector('svg');
     const paths = [...svg.querySelectorAll('path.stk')];
     if (!isTrace) paths.forEach(p => p.style.display = 'none');
-    const dot = document.createElementNS(SVGNS, 'circle'); dot.setAttribute('r', '4.5'); dot.setAttribute('class', 'startdot pulse'); svg.appendChild(dot);
+    const dot = document.createElementNS(SVGNS, 'circle'); dot.setAttribute('r', isAbc(k) ? '3.5' : '4.5'); dot.setAttribute('class', 'startdot pulse'); svg.appendChild(dot);
     let cur = 0, miss = 0;
     const showDot = on => { dot.style.display = on && cur < paths.length ? '' : 'none'; };
     const placeDot = () => { if (cur < paths.length) { const q = paths[cur].getPointAtLength(0); dot.setAttribute('cx', q.x); dot.setAttribute('cy', q.y); } };
@@ -1028,12 +1102,13 @@ function gPool(type, range, level) {
 }
 
 function showGameMenu() {
+  if (abcMode()) setKana('hira');
   cleanup(); drawModeChip(); setURL({ game: 1 });
   const set = KANA[S.kana], g = Object.assign({ range: 'all', level: 'easy' }, store.game);
   if (g.range !== 'all' && g.range !== 'done' && !ROWS[+g.range]) g.range = 'all';
   const nDone = ALL.filter(k => store.stamps[k] && PICS[k]).length;
   view.innerHTML = `
-    <div class="kanatabs">${Object.entries(KANA).map(([id, k]) => `<button class="ktab${id === S.kana ? ' on' : ''}" data-kana="${id}">${k.label}</button>`).join('')}</div>
+    ${kanaTabs(['hira', 'kata'])}
     <h1>🎈 ことば ゲーム<small>えを みて、${set.label}の ことばを つくろう</small></h1>
     <div class="g-opts">
       <label class="g-opt">どの 字で？
@@ -1174,17 +1249,17 @@ function playGame(type, range, level) {
 // ───────── プリント ─────────
 function printSheet(which) {
   const ks = which === 'all' ? ALL : ROWS[+which].ks.filter(Boolean);
-  const guide = '<line class="guide" x1="54.5" y1="0" x2="54.5" y2="109"/><line class="guide" x1="0" y1="54.5" x2="109" y2="54.5"/>';
+  const guide = guideSvg(ks[0]);
   const box = inner => `<div class="p-box">${inner}</div>`;
   document.getElementById('print').innerHTML = `
-    <div class="p-head"><b>ひらがな なぞりっこ　${which === 'all' ? KANA[S.kana].label : ROWS[+which].name}</b><span>　がつ　　にち　　なまえ（　　　　　　　　　）</span></div>
+    <div class="p-head"><b>${appName()}　${which === 'all' ? KANA[S.kana].label : ROWS[+which].name}</b><span>　がつ　　にち　　なまえ（　　　　　　　　　）</span></div>
     ${ks.map(k => `<div class="p-row">
-      <div class="p-info"><div class="e">${PICS[k] ? `<img src="${picSrc(k, picNo[k] || 0)}" alt="">` : WORDS[k] ? WORDS[k][0] : ''}</div><div>${esc(picWord(k))}</div></div>
+      <div class="p-info"><div class="e">${PICS[k] ? `<img src="${picSrc(k, picNo[k] || 0)}" alt="">` : picEmoji(k)}</div><div>${esc(picWord(k))}</div></div>
       ${box(strokeSvg(k, 'ink', { nums: true }))}
       ${box(strokeSvg(k, 'trace'))}${box(strokeSvg(k, 'trace'))}${box(strokeSvg(k, 'trace'))}
       ${box(`<svg viewBox="0 0 109 109" xmlns="${SVGNS}">${guide}</svg>`)}${box(`<svg viewBox="0 0 109 109" xmlns="${SVGNS}">${guide}</svg>`)}
     </div>`).join('')}
-    <div class="p-foot">ひだりはしは おてほん（あかい すうじが かきじゅん）、うすい字は なぞりがき、しろい ますは じぶんで かく れんしゅうです。　書きじゅんのデータ：KanjiVG（CC BY-SA 3.0）</div>`;
+    <div class="p-foot">ひだりはしは おてほん（あかい すうじが かきじゅん）、うすい字は なぞりがき、しろい ますは じぶんで かく れんしゅうです。${abcMode() ? '　4ほんの せんの 3ばんめ（あかい せん）に そろえて かこう。' : '　書きじゅんのデータ：KanjiVG（CC BY-SA 3.0）'}</div>`;
   window.print();
 }
 

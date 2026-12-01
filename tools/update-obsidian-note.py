@@ -65,7 +65,7 @@ def build(index_html, repo):
             warnings.append(f'知らない教科の記号 {row[0]!r}: {row[4]}')
             continue
         path = row[6]
-        if not path.startswith(('http://', 'https://')) and not (repo / path).exists():
+        if not path.startswith(('http://', 'https://')) and not (repo / path.split('?')[0]).exists():
             warnings.append(f'リンク先のファイルがありません: {path}')
         groups[row[0]].append(row)
 
