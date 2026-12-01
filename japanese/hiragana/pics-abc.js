@@ -2,5 +2,7 @@
 // tools/build-hiragana-pics.py で 作る。手で なおさない
 const PICS_ABC = {
   "a": ["apple", "ant", "airplane"],
-  "b": ["bear", "banana", "ball"]
+  "b": ["bear", "banana", "ball"],
+  "c": ["cat", "car", "cake"],
+  "d": ["dog", "duck", "donut"]
 };
