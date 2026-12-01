@@ -24,5 +24,7 @@ const PICS_ABC = {
   "u": ["umbrella", "unicorn", "uniform"],
   "v": ["violin", "volcano", "vase"],
   "w": ["watch", "whale", "watermelon"],
-  "x": ["fox", "box", "xylophone"]
+  "x": ["fox", "box", "xylophone"],
+  "y": ["yo-yo", "yacht", "yogurt"],
+  "z": ["zebra", "zoo", "zipper"]
 };
