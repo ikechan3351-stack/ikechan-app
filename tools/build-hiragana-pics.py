@@ -29,3 +29,20 @@ body = ',\n'.join(f'  {json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure
     '// tools/build-hiragana-pics.py で 作る。手で なおさない\n'
     f'const PICS = {{\n{body}\n}};\n')
 print(f'{len(pics)}字 → {root / "pics.js"}')
+
+# ───── アルファベット（img/abc/a1.png〜a3.png。大文字と 小文字で 同じ 絵）─────
+# ことばは アルファベットの絵のことば.md の表 → pics-abc.js（const PICS_ABC）
+abc = {}
+for line in (root / 'アルファベットの絵のことば.md').read_text().splitlines():
+    m = re.match(r'^\| ([a-z]) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$', line)
+    if not m:
+        continue
+    k = m[1]
+    if all((root / 'img' / 'abc' / f'{k}{i}.png').exists() for i in (1, 2, 3)):
+        abc[k] = [w.strip() for w in m.groups()[1:]]
+body = ',\n'.join(f'  {json.dumps(k)}: {json.dumps(v)}' for k, v in abc.items())
+(root / 'pics-abc.js').write_text(
+    '// アルファベット なぞりっこ：絵のある字（小文字）と その3つの 英単語（img/abc/字1〜3.png）。大文字も 同じ 絵を つかう\n'
+    '// tools/build-hiragana-pics.py で 作る。手で なおさない\n'
+    f'const PICS_ABC = {{\n{body}\n}};\n')
+print(f'アルファベット {len(abc)}字 → {root / "pics-abc.js"}')

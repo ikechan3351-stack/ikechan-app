@@ -87,9 +87,10 @@
   .kanatabs { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   /* アルファベットの 表：よこに ならべる */
   .abc-rows { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 640px; }
-  .arow { display: flex; gap: 6px; align-items: center; }
-  .arow .colhead { width: clamp(44px, 12vw, 84px); flex: none; min-height: 0; align-self: stretch; }
-  .arow .ji { flex: 1 1 0; min-width: 0; max-width: 72px; font-family: var(--ui); }
+  .arow { display: grid; grid-template-columns: clamp(40px, 12vw, 84px) repeat(6, minmax(0, 72px)); gap: 6px; align-items: center; }
+  .arow .colhead { min-height: 0; align-self: stretch; }
+  .arow .ji { font-family: var(--ui); }
+  @media (max-width: 600px) { .arow { gap: 4px; } }
   .ktab { border: none; border-radius: 999px; background: #fff4f8; padding: 10px 26px; font-size: 1.25rem; font-weight: bold; box-shadow: 0 0 0 2px #f6cfdd inset; }
   .ktab.on { background: var(--pink); color: #fff; box-shadow: 0 4px 0 var(--pink-d); }
   h3.sec { margin: 6px 0 -4px; align-self: center; font-size: 1.05rem; color: var(--pink-d); border-bottom: 3px dotted #f6b9cf; padding: 0 10px 2px; }
@@ -272,6 +273,7 @@
 <script src="hiragana/strokes-kata.js"></script>
 <script src="hiragana/strokes-abc.js"></script>
 <script src="hiragana/pics.js"></script>
+<script src="hiragana/pics-abc.js"></script>
 <script src="hiragana/voice.js"></script>
 <script src="hiragana/voice-phrase.js"></script>
 <script>
@@ -368,7 +370,12 @@ const WORDS_EN = {
   s: ['☀️', 'sun'], t: ['🐯', 'tiger'], u: ['☂️', 'umbrella'], v: ['🎻', 'violin'], w: ['⌚', 'watch'], x: ['🦊', 'fox'],
   y: ['🪀', 'yo-yo'], z: ['🦓', 'zebra'],
 };
-const enWord = k => { const w = WORDS_EN[k.toLowerCase()]; if (!w) return ''; return k === k.toUpperCase() && w[1][0] === k.toLowerCase() ? k + w[1].slice(1) : w[1]; };
+// 大文字の ときは、その字で はじまる 単語の 頭文字を 大きくする（apple → Apple。fox は そのまま）
+const capWord = (k, w) => k === k.toUpperCase() && w[0] === k.toLowerCase() ? k + w.slice(1) : w;
+const enWord = k => { const w = WORDS_EN[k.toLowerCase()]; return w ? capWord(k, w[1]) : ''; };
+// アルファベットの 絵（pics-abc.js：小文字ごとに 3つ）を PICS に 入れる。大文字も 同じ 絵を つかう
+if (typeof PICS_ABC !== 'undefined') Object.entries(PICS_ABC).forEach(([k, ws]) => { PICS[k] = ws; PICS[k.toUpperCase()] = ws.map(w => capWord(k.toUpperCase(), w)); });
+const abcPics = () => KANA.abc.all.some(k => PICS[k]);
 const PENS = [['#e8679a', 'ピンク'], ['#4aa3e0', 'みずいろ'], ['#3fb592', 'みどり'], ['#f08a34', 'オレンジ'], ['#9b6bd6', 'むらさき']];
 const PRAISE = ['じょうず！', 'すごい！', 'きれいに かけたね！', 'ばっちり！', 'はなまる！'];
 
@@ -475,7 +482,7 @@ function showStart() {
     <h1>${appName()}<small>${abcMode() ? 'なぞって かいて、アルファベットを おぼえよう' : 'なぞって かいて、ひらがな・カタカナを おぼえよう'}</small></h1>
     <p class="lead">どれに する？</p>
     <div class="start-modes">
-      ${abcMode() ? '' : `<button class="bigmode er" data-m="erase"><span class="ic">🧽</span>なぞって えを けそう<small>かきじゅんどおりに なぞると<br>えが ポンポン きえるよ</small></button>`}
+      ${abcMode() && !abcPics() ? '' : `<button class="bigmode er" data-m="erase"><span class="ic">🧽</span>なぞって えを けそう<small>かきじゅんどおりに なぞると<br>えが ポンポン きえるよ</small></button>`}
       <button class="bigmode st" data-m="student"><span class="ic">🧒</span>ひとりで れんしゅう<small>こえと うさぎさんが<br>おしえてくれるよ</small></button>
       <button class="bigmode tc" data-m="teacher"><span class="ic">🧑‍🏫</span>せんせいと いっしょに<small>電子黒板用。字が大きく、<br>書きじゅんは タップで1画ずつ</small></button>
     </div>`;
@@ -489,7 +496,7 @@ function showStart() {
 
 // ───────── 50音表 ─────────
 function showTable() {
-  if (erase() && abcMode()) setKana('hira');
+  if (erase() && abcMode() && !abcPics()) setKana('hira');
   cleanup(); drawModeChip(); setURL();
   const set = KANA[S.kana];
   if (erase()) store.erase = store.erase || {};
@@ -511,7 +518,7 @@ function showTable() {
   }).join('');
   if (erase()) {
     view.innerHTML = `
-    ${kanaTabs(['hira', 'kata'])}
+    ${kanaTabs(abcPics() ? ['hira', 'kata', 'abc'] : ['hira', 'kata'])}
     <h1>🧽 なぞって えを けそう<small>かきじゅんどおりに なぞると、えが きえるよ</small></h1>
     <p class="lead">けしたい 字を えらんでね</p>
     ${secHtml}
@@ -561,9 +568,10 @@ function strokeSvg(k, cls, opt = {}) {
 
 // 絵とことば：絵のある字は 3つの絵から えらべる（PICS・img/字1〜3.png）。まだの字は 絵文字（WORDS）
 const picNo = {};
-const picWord = k => isAbc(k) ? enWord(k) : PICS[k] ? PICS[k][picNo[k] || 0] : WORDS[k] ? WORDS[k][1] : '';
+const picWord = k => PICS[k] ? PICS[k][picNo[k] || 0] : isAbc(k) ? enWord(k) : WORDS[k] ? WORDS[k][1] : '';
 const picEmoji = k => isAbc(k) ? (WORDS_EN[k.toLowerCase()] || [''])[0] : WORDS[k] ? WORDS[k][0] : '';
-const picSrc = (k, i) => `hiragana/img/${encodeURIComponent(k + (i + 1))}.png`;
+// アルファベットの 絵は img/abc/a1.png（大文字も 小文字の ファイルを つかう）
+const picSrc = (k, i) => isAbc(k) ? `hiragana/img/abc/${k.toLowerCase()}${i + 1}.png` : `hiragana/img/${encodeURIComponent(k + (i + 1))}.png`;
 function drawWord(k) {
   const box = view.querySelector('#word'), word = picWord(k), n = picNo[k] || 0;
   // アルファベットは 大文字・小文字を くべつせずに、さいしょに でてくる その字を 色に する
@@ -573,7 +581,7 @@ function drawWord(k) {
     + (PICS[k] ? `<div class="thumbs">${PICS[k].map((w, i) => `<button class="${i === n ? 'on' : ''}" data-i="${i}" aria-label="${esc(w)}"><img src="${picSrc(k, i)}" alt=""></button>`).join('')}</div>` : '');
   box.querySelector('#wordBtn').onclick = () => speak(word ? (isAbc(k) ? word : word.replace(/\s+/g, '')) : sayName(k));
   box.querySelectorAll('.thumbs button').forEach(b => b.onclick = () => {
-    picNo[k] = +b.dataset.i; drawWord(k); speak(picWord(k).replace(/\s+/g, ''));
+    picNo[k] = +b.dataset.i; drawWord(k); speak(isAbc(k) ? picWord(k) : picWord(k).replace(/\s+/g, ''));
   });
 }
 
@@ -871,7 +879,7 @@ function confetti() {
 const voiceId = k => typeof VOICE !== 'undefined' && (VOICE[k] || VOICE[k.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))]);
 // 読み上げ（speak）と 同じく、ならす たびに <audio> を あたらしく 作る
 // （まえに 作って おいた 音を あとで ならす やり方は、Chromebook で 鳴らないことが あった）
-const traceVoice = { key: null, url: '', cur: null, last: -1e9 };
+const traceVoice = { key: null, url: '', text: '', cur: null, last: -1e9 };
 const VOICE_EVERY_MS = 3000;
 function loadTraceVoice(k, word) {
   const key = k + '|' + word;
@@ -881,12 +889,24 @@ function loadTraceVoice(k, word) {
   // 「ことばの、字」の 声（voice-phrase）。ない ときは 字だけの 声
   const pid = typeof VOICE_PHRASE !== 'undefined' && VOICE_PHRASE[key], id = voiceId(k);
   traceVoice.url = pid ? 'hiragana/voice-phrase/' + pid + '.m4a' : id ? 'hiragana/voice/' + id + '.m4a' : '';
+  // アルファベットは ブラウザの 英語の 声で「A, apple」
+  traceVoice.text = isAbc(k) ? `${k.toUpperCase()}, ${word}` : '';
+  if (traceVoice.text) traceVoice.url = '';
   if (traceVoice.url) try { fetch(traceVoice.url).catch(() => {}); } catch (e) {}   // さきに よみこんで おく
 }
-function stopTraceVoice() { if (traceVoice.cur) { traceVoice.cur.pause(); traceVoice.cur = null; } }
+function stopTraceVoice() {
+  if (traceVoice.cur) { traceVoice.cur.pause(); traceVoice.cur = null; }
+  if (traceVoice.text) try { speechSynthesis.cancel(); } catch (e) {}
+}
 // さわりはじめに 1ど、さわりつづけていれば 3びょうごとに ならす（なっている とちゅうでは かさねない）。
 // 読み上げと おなじく「おと」の オン・オフに かかわらず ならす
 function traceSay() {
+  if (traceVoice.text) {
+    const now = performance.now();
+    let busy = false; try { busy = speechSynthesis.speaking; } catch (e) {}
+    if (now - traceVoice.last < VOICE_EVERY_MS || busy) return;
+    traceVoice.last = now; ttsSpeak(traceVoice.text, 'en'); return;
+  }
   if (!traceVoice.url) return;
   const now = performance.now(), c = traceVoice.cur;
   if (now - traceVoice.last < VOICE_EVERY_MS || (c && !c.paused && !c.ended)) return;
@@ -927,7 +947,7 @@ function showErase(row, k, round = 0) {
   svg.appendChild(defs);
   const lens = paths.map(p => p.getTotalLength());
   const inks = paths.map((p, i) => { const q = p.cloneNode(); q.setAttribute('class', 'stk ink'); q.style.stroke = ink; q.style.strokeDasharray = `0 ${lens[i] + 1}`; q.style.display = 'none'; svg.appendChild(q); return q; });
-  const R = 7, GAP = 7, src = picSrc(k, round);
+  const R = isAbc(k) ? 5.5 : 7, GAP = isAbc(k) ? 6 : 7, src = picSrc(k, round);   // アルファベットは 字が 小さいので シールも 小さく
   const stk = paths.map((p, si) => { const L = lens[si], n = Math.max(1, Math.round(L / GAP)); return Array.from({ length: n + 1 }, (_, i) => { const q = p.getPointAtLength(L * i / n); return { x: q.x, y: q.y, at: L * i / n }; }); });
   // はみ出しを しらべる ための こまかい 点
   const dense = paths.map((p, si) => { const L = lens[si], n = Math.max(2, Math.ceil(L)); return Array.from({ length: n + 1 }, (_, i) => { const q = p.getPointAtLength(L * i / n); return { x: q.x, y: q.y, at: L * i / n }; }); });
@@ -1024,7 +1044,7 @@ function showErase(row, k, round = 0) {
     busy = true; sfx.clear();
     title.textContent = pick(PRAISE);
     const win = document.createElement('div'); win.className = 'er-win';
-    win.innerHTML = `<div class="pic"><img src="${src}" alt=""></div><div class="w">${esc(word).replace(k, `<b>${k}</b>`)}</div>`;
+    win.innerHTML = `<div class="pic"><img src="${src}" alt=""></div><div class="w">${isAbc(k) ? esc(word).replace(new RegExp(k, 'i'), m => `<b>${m}</b>`) : esc(word).replace(k, `<b>${k}</b>`)}</div>`;
     later(() => { box.appendChild(win); stopTraceVoice(); speak(word); }, 450);
     const last3 = round >= words.length - 1;
     if (!last3) {
