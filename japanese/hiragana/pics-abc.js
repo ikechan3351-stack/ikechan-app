@@ -6,5 +6,7 @@ const PICS_ABC = {
   "c": ["cat", "car", "cake"],
   "d": ["dog", "duck", "donut"],
   "e": ["egg", "elephant", "eraser"],
-  "f": ["fish", "frog", "flower"]
+  "f": ["fish", "frog", "flower"],
+  "g": ["grapes", "guitar", "gorilla"],
+  "h": ["hat", "horse", "house"]
 };
