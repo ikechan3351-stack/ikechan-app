@@ -55,7 +55,7 @@ def build(index_html, repo):
     groups, warnings = {k: [] for k in subjects}, []
     # フラグごとの入り口ページ。そのフラグの教材は、このページの表にも書く（パスはページから見た場所）
     SUB_PAGES = {}
-    for flag, page, what in (('f', 'japanese/learn-japanese.html', '外国の人向け'), ('k', 'kids.html', '低学年の子ども向け')):
+    for flag, page, what in (('f', 'japanese/learn-japanese.html', '外国の人向け'), ('k', 'kids.html', '低学年の子ども向け'), ('n', 'kids34.html', '中学年の子ども向け')):
         f = repo / page
         SUB_PAGES[flag] = (page, f.read_text(encoding='utf-8') if f.exists() else '', what)
     for line in data.group(1).splitlines():
@@ -90,7 +90,7 @@ def build(index_html, repo):
         lines.append('| 教材 | 学年 | 内容 |')
         lines.append('|---|---|---|')
         for _, g1, g2, ico, title, desc, path, unit, flags in rows:
-            notes = [n for f, n in (('t', '先生モード・授業向け'), ('x', '起動に少し時間がかかります'), ('f', '外国の人向け'), ('k', '低学年ページ')) if f in flags]
+            notes = [n for f, n in (('t', '先生モード・授業向け'), ('x', '起動に少し時間がかかります'), ('f', '外国の人向け'), ('k', '低学年ページ'), ('n', '中学年ページ')) if f in flags]
             if unit:
                 notes.insert(0, unit)
             if notes:
@@ -100,6 +100,28 @@ def build(index_html, repo):
     head = ('教材名をクリックすると公開ページが開きます。'
             f'この一覧は `index.html` から自動で作っています（ぜんぶで {total} 件）。\n')
     return head + '\n' + '\n'.join(lines).rstrip() + '\n', total, warnings
+
+
+def check_kids_kanji(repo):
+    """子ども向けページの表に、その学年でまだ読めない漢字がないか調べる。
+    kids.html は漢字なし。kids34.html は2年生までの漢字だけ（{漢字|よみ} の中はふりがながつくのでよい）。"""
+    known = set()
+    for n in (1, 2):
+        f = repo / 'japanese' / 'kanji-ganba' / ('strokes.js' if n == 1 else f'strokes{n}.js')
+        if f.exists():
+            known |= set(re.findall(r'"([\u4e00-\u9fff])":', f.read_text(encoding='utf-8')))
+    warnings = []
+    for page, allowed in (('kids.html', set()), ('kids34.html', known)):
+        f = repo / page
+        if not f.exists():
+            continue
+        table = re.search(r'const K = \[(.*?)\n\];', f.read_text(encoding='utf-8'), re.S)
+        for name, desc in re.findall(r"\['\w', \d, \d, '[^']*', '([^']*)', '([^']*)'", table.group(1) if table else ''):
+            text = re.sub(r'\{[^}]*\}', '', name + desc)
+            bad = sorted({c for c in text if '\u4e00' <= c <= '\u9fff' and c not in allowed})
+            if bad:
+                warnings.append(f'{page} の「{name}」に、まだ読めない漢字があります: {"".join(bad)}（ひらがなにするか {{漢字|よみ}} にする）')
+    return warnings
 
 
 def write_app_list(index_html, repo):
@@ -157,6 +179,7 @@ def main():
             sys.exit(f'見つかりません: {path}')
 
     body, total, warnings = build(index_path.read_text(encoding='utf-8'), repo)
+    warnings += check_kids_kanji(repo)
     note = note_path.read_text(encoding='utf-8')
 
     if BEGIN not in note or END not in note:
