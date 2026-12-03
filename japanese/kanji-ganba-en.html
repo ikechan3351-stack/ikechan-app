@@ -361,7 +361,7 @@ const PRAISE = ['Well done!', 'Great!', 'Perfect!', 'Excellent!', 'Keep it up!']
 const KANA = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん';
 
 // ───────── 状態 ─────────
-const S = { level: 5, ro: true, gscope: 'set', set: [], course: [], ci: 0, list: [], qi: 0, cardI: 0, done: [] };
+const S = { level: 5, ro: true, sound: true, gscope: 'set', set: [], course: [], ci: 0, list: [], qi: 0, cardI: 0, done: [] };
 const view = document.getElementById('view');
 const $pos = document.getElementById('pos');
 // 日本語版と きろくが まざらないように 名前を かえる
@@ -452,6 +452,31 @@ function ttsSpeak(text) {
   } catch (e) {}
 }
 
+// ───────── 効果音（Kana Tracing と同じ。ブラウザで 音を 作るので ファイルは いらない） ─────────
+let actx = null;
+function tone(notes) {
+  if (!S.sound) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    notes.forEach(([f, t, d]) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      const st = actx.currentTime + t;
+      g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.18, st + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
+      o.connect(g).connect(actx.destination); o.start(st); o.stop(st + d + 0.05);
+    });
+  } catch (e) {}
+}
+const sfx = {
+  step: () => tone([[880, 0, .15]]),                                   // 1つ すすんだ（タイル・1画・カード）
+  ok: () => tone([[988, 0, .18], [1319, .12, .35]]),                   // ピンポン
+  miss: () => tone([[330, 0, .18]]),                                   // ブッ
+  clear: () => tone([[784, 0, .2], [988, .12, .2], [1319, .24, .4]]),  // おわり
+};
+// 声は 効果音の あとに
+const sayLater = text => setTimeout(() => speak(text), S.sound ? 420 : 0);
+
 // ───────── 絵 ─────────
 function pic(k, cls = '') {
   const d = K[k];
@@ -490,7 +515,8 @@ function home() {
     </div>
     <p class="note">N5 is the easiest. This app has the 1,026 kanji taught in Japanese elementary school,
       so N3–N1 include only the kanji from that list. Readings are in hiragana.</p>
-    <button class="rotog" id="roTog">${S.ro ? '🔤 Romaji: ON' : '🔤 Romaji: OFF'}</button>
+    <div class="modes"><button class="rotog" id="roTog">${S.ro ? '🔤 Romaji: ON' : '🔤 Romaji: OFF'}</button>
+      <button class="rotog" id="sndTog">${S.sound ? '🔔 Sound: ON' : '🔕 Sound: OFF'}</button></div>
     ${(() => { const ng = nigateList(); return ng.length ? `<div class="nigate"><b>🔁 Kanji to review</b><span class="ks">${ng.slice(0, 10).join('')}</span>
       <button class="go" id="ngGo" style="padding:8px 22px;font-size:1rem">Practice ▶</button><button class="mini" id="ngClr">Clear the list</button></div>` : ''; })()}
     <p class="lead">Choose a set of kanji to practice</p>
@@ -505,6 +531,7 @@ function home() {
     b.onclick = () => { if (+b.dataset.lv !== S.level) { setLevel(+b.dataset.lv); home(); } };
   });
   view.querySelector('#roTog').onclick = () => { S.ro = !S.ro; save('ro', S.ro ? '1' : '0'); home(); };
+  view.querySelector('#sndTog').onclick = () => { S.sound = !S.sound; save('sound', S.sound ? '1' : '0'); home(); sfx.ok(); };
   view.querySelectorAll('.grp[data-g]').forEach(b => b.onclick = () => { S.set = [...GROUPS[+b.dataset.g]]; menu(); });
   const ngGo = view.querySelector('#ngGo');
   if (ngGo) ngGo.onclick = () => { S.set = nigateList().slice(0, 10); menu(); };
@@ -692,7 +719,7 @@ function success(d) {
   msg.innerHTML = `⭕ ${PRAISE[Math.floor(Math.random() * PRAISE.length)]}<span class="mean"><b>${esc(d.word)}</b>（${esc(d.yomi)}${S.ro ? ` ・ ${esc(romaji(d.yomi))}` : ''}） = ${esc(d.wen)}</span>`;
   view.querySelector('#go').classList.remove('hidden');
   const dot = view.querySelectorAll('.dot')[S.qi]; if (dot) dot.classList.add('done');
-  speak(d.yomi);
+  sfx.ok(); sayLater(d.yomi);
 }
 
 // えらぶもんだい（1・2・3・6）
@@ -709,7 +736,7 @@ function bindChoice(k, d) {
       success(d);
     } else {
       if (!miss) noteMiss(k);
-      miss++; b.classList.add('shake'); setTimeout(() => b.classList.add('dim'), 350);
+      miss++; sfx.miss(); b.classList.add('shake'); setTimeout(() => b.classList.add('dim'), 350);
       msg.className = 'msg try'; msg.textContent = 'Close! Try again.';
       if (btns.filter(x => x !== right && !x.classList.contains('dim')).length <= 1) {
         setTimeout(() => right.classList.add('hint'), 400);
@@ -738,10 +765,10 @@ function bindBuild(d) {
     if (t.textContent === chars[pos]) {
       slots[pos].textContent = t.textContent; t.classList.add('used'); pos++;
       msg.textContent = '';
-      if (pos >= chars.length) { if (!miss) markGood(d.k); finish(); } else paintCur();
+      if (pos >= chars.length) { if (!miss) markGood(d.k); finish(); } else { sfx.step(); paintCur(); }
     } else {
       if (!miss) noteMiss(d.k);
-      miss++;
+      miss++; sfx.miss();
       t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake');
       msg.className = 'msg try'; msg.textContent = `Close! Try again. (${romaji(t.textContent)} is not next)`;
       const right = tiles.find(x => !x.classList.contains('used') && x.textContent === chars[pos]);
@@ -892,9 +919,10 @@ function bindWrite(k, d) {
         paths[cur].setAttribute('class', 'stk ink'); cur++; missHere = 0;
         if (cur < paths.length) paths[cur].setAttribute('class', 'stk next');
         placeDot(); msg.textContent = ''; pad.clear();
+        if (cur < paths.length) sfx.step();
         if (cur >= paths.length) { title.textContent = 'You traced it!'; success(d); acts.querySelector('#wToFree').classList.add('main'); }
       } else {
-        missHere++; pad.fade();
+        missHere++; sfx.miss(); pad.fade();
         msg.className = 'msg try'; msg.textContent = missHere >= 2 ? 'Start at the ● and slowly trace the orange line.' : 'Close! Try again from the ●.';
       }
     });
@@ -1009,10 +1037,10 @@ function playGame(type) {
     if (miss) markMiss(k); else markGood(k);
     const d = view.querySelectorAll('.g-dots span')[qi]; if (d) d.textContent = marks[qi];
     const an = view.querySelector('#gAns'); if (an) { an.className = 'g-ans'; an.innerHTML = '⭕ ' + ansHtml; }
-    later(() => speak(sayText), 250);
+    sfx.ok(); later(() => speak(sayText), S.sound ? 450 : 250);
     later(() => { qi++; qi < qs.length ? ask() : result(); }, 2600);
   }
-  const tryAgain = () => { const an = view.querySelector('#gAns'); if (an) { an.className = 'g-ans msg try'; an.textContent = 'Close! Try again.'; } };
+  const tryAgain = () => { sfx.miss(); const an = view.querySelector('#gAns'); if (an) { an.className = 'g-ans msg try'; an.textContent = 'Close! Try again.'; } };
 
   // 🎈 意味ふうせん
   function balloon(k) {
@@ -1062,6 +1090,7 @@ function playGame(type) {
       }
       view.querySelectorAll('.gtile.glow').forEach(x => x.classList.remove('glow'));
       t.classList.add('used'); boxes[at].classList.remove('next'); boxes[at].textContent = ps[at];
+      if (at < ps.length - 1) sfx.step();
       at++; slotMiss = 0; const an = view.querySelector('#gAns'); an.textContent = '';
       if (at < ps.length) boxes[at].classList.add('next');
       else correct(k, miss, `${esc(kanaSentence(d.exk))}${S.ro ? `<br><span class="ro">${esc(roSentence(d.exk))}</span>` : ''}`, d.ex);
@@ -1109,7 +1138,7 @@ function playGame(type) {
     const face = i => cards[i].t === 'k' ? `<span class="kj">${cards[i].k}</span>` : `<span class="mn">${esc(mainMean(cards[i].k))}</span>`;
     els.forEach((el, i) => el.onclick = () => {
       if (lock || el.classList.contains('open') || el.classList.contains('done')) return;
-      el.classList.add('open'); el.innerHTML = face(i); open.push(i);
+      el.classList.add('open'); el.innerHTML = face(i); open.push(i); sfx.step();
       if (cards[i].t === 'k') speak(K[cards[i].k].yomi);
       if (open.length < 2) return;
       tries++;
@@ -1117,7 +1146,7 @@ function playGame(type) {
       if (cards[a].k === cards[b].k) {
         const k = cards[a].k, d = K[k];
         [a, b].forEach(j => { els[j].classList.remove('open'); els[j].classList.add('done'); });
-        matched++;
+        matched++; sfx.ok();
         if (missOf[k]) markMiss(k); else markGood(k);
         view.querySelector('#gAns').innerHTML = '⭕ ' + wordAns(d);
         if (matched === qs.length) later(() => {
@@ -1126,7 +1155,7 @@ function playGame(type) {
         }, 1600);
       } else {
         [a, b].forEach(j => { missOf[cards[j].k] = (missOf[cards[j].k] || 0) + 1; });
-        lock = true;
+        lock = true; later(sfx.miss, 250);
         later(() => { [a, b].forEach(j => { els[j].classList.remove('open'); els[j].textContent = '❓'; }); lock = false; }, 1100);
       }
     });
@@ -1145,7 +1174,7 @@ function playGame(type) {
         <button class="btn main" id="gAgain">🔄 Play again</button>
         <button class="btn" id="gMenu">Back to the menu</button>
       </div>`;
-    confetti();
+    confetti(); sfx.clear();
     view.querySelector('#gAgain').onclick = () => playGame(type);
     view.querySelector('#gMenu').onclick = menu;
   }
@@ -1170,6 +1199,7 @@ function stepDone() {
       <button class="btn" id="again">Do it again</button>
       <button class="btn" id="mn">Back to the menu</button>
     </div>`;
+  sfx.clear();
   const nx = view.querySelector('#nx'); if (nx) nx.onclick = () => { S.ci++; startStep(); };
   const rt = view.querySelector('#retry'); if (rt) rt.onclick = () => startStep(missed);
   view.querySelector('#again').onclick = () => startStep();
@@ -1181,6 +1211,7 @@ function stepDone() {
 (function init() {
   const p = new URLSearchParams(location.search);
   S.ro = (p.get('ro') || load('ro') || '1') !== '0';
+  S.sound = load('sound') !== '0';
   S.gscope = load('gscope') === 'level' ? 'level' : 'set';
   const kj = [...(p.get('kanji') || '')].filter(c => K[c]);
   // レベル：?kanji があれば その字の いちばん むずかしい レベル、つぎに ?level、なければ まえに えらんだ レベル
