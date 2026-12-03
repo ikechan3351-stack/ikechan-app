@@ -55,7 +55,7 @@ def build(index_html, repo):
     groups, warnings = {k: [] for k in subjects}, []
     # フラグごとの入り口ページ。そのフラグの教材は、このページの表にも書く（パスはページから見た場所）
     SUB_PAGES = {}
-    for flag, page, what in (('f', 'japanese/learn-japanese.html', '外国の人向け'), ('k', 'kids.html', '低学年の子ども向け'), ('n', 'kids34.html', '中学年の子ども向け'), ('h', 'kids56.html', '高学年の子ども向け'), ('c', 'chugaku.html', '中学生向け')):
+    for flag, page, what in (('f', 'japanese/learn-japanese.html', '外国の人向け'), ('k', 'kids.html', '低学年の子ども向け'), ('n', 'kids34.html', '中学年の子ども向け'), ('h', 'kids56.html', '高学年の子ども向け'), ('c', 'chugaku.html', '中学生向け'), ('s', 'shien.html', '特別支援学級向け')):
         f = repo / page
         SUB_PAGES[flag] = (page, f.read_text(encoding='utf-8') if f.exists() else '', what)
     for line in data.group(1).splitlines():
@@ -90,7 +90,7 @@ def build(index_html, repo):
         lines.append('| 教材 | 学年 | 内容 |')
         lines.append('|---|---|---|')
         for _, g1, g2, ico, title, desc, path, unit, flags in rows:
-            notes = [n for f, n in (('t', '先生モード・授業向け'), ('x', '起動に少し時間がかかります'), ('f', '外国の人向け'), ('k', '低学年ページ'), ('n', '中学年ページ'), ('h', '高学年ページ'), ('c', '中学生ページ')) if f in flags]
+            notes = [n for f, n in (('t', '先生モード・授業向け'), ('x', '起動に少し時間がかかります'), ('f', '外国の人向け'), ('k', '低学年ページ'), ('n', '中学年ページ'), ('h', '高学年ページ'), ('c', '中学生ページ'), ('s', '特別支援ページ')) if f in flags]
             if unit:
                 notes.insert(0, unit)
             if notes:
@@ -123,6 +123,13 @@ def check_kids_kanji(repo):
             bad = sorted({c for c in text if '\u4e00' <= c <= '\u9fff' and c not in allowed})
             if bad:
                 warnings.append(f'{page} の「{name}」に、まだ読めない漢字があります: {"".join(bad)}（ひらがなにするか {{漢字|よみ}} にする）')
+    # 特別支援のページ：子どもが読む なまえ・せつめい は漢字なし（先生へのメモはよい）
+    f = repo / 'shien.html'
+    table = re.search(r'const K = \[(.*?)\n\];', f.read_text(encoding='utf-8'), re.S) if f.exists() else None
+    for name, desc in re.findall(r"\['\w', '[^']*', '([^']*)', '([^']*)'", table.group(1) if table else ''):
+        bad = sorted({c for c in name + desc if '\u4e00' <= c <= '\u9fff'})
+        if bad:
+            warnings.append(f'shien.html の「{name}」に漢字があります: {"".join(bad)}（ひらがなにする）')
     return warnings
 
 
