@@ -55,7 +55,7 @@ def build(index_html, repo):
     groups, warnings = {k: [] for k in subjects}, []
     # フラグごとの入り口ページ。そのフラグの教材は、このページの表にも書く（パスはページから見た場所）
     SUB_PAGES = {}
-    for flag, page, what in (('f', 'japanese/learn-japanese.html', '外国の人向け'), ('k', 'kids.html', '低学年の子ども向け'), ('n', 'kids34.html', '中学年の子ども向け'), ('h', 'kids56.html', '高学年の子ども向け')):
+    for flag, page, what in (('f', 'japanese/learn-japanese.html', '外国の人向け'), ('k', 'kids.html', '低学年の子ども向け'), ('n', 'kids34.html', '中学年の子ども向け'), ('h', 'kids56.html', '高学年の子ども向け'), ('c', 'chugaku.html', '中学生向け')):
         f = repo / page
         SUB_PAGES[flag] = (page, f.read_text(encoding='utf-8') if f.exists() else '', what)
     for line in data.group(1).splitlines():
@@ -90,7 +90,7 @@ def build(index_html, repo):
         lines.append('| 教材 | 学年 | 内容 |')
         lines.append('|---|---|---|')
         for _, g1, g2, ico, title, desc, path, unit, flags in rows:
-            notes = [n for f, n in (('t', '先生モード・授業向け'), ('x', '起動に少し時間がかかります'), ('f', '外国の人向け'), ('k', '低学年ページ'), ('n', '中学年ページ'), ('h', '高学年ページ')) if f in flags]
+            notes = [n for f, n in (('t', '先生モード・授業向け'), ('x', '起動に少し時間がかかります'), ('f', '外国の人向け'), ('k', '低学年ページ'), ('n', '中学年ページ'), ('h', '高学年ページ'), ('c', '中学生ページ')) if f in flags]
             if unit:
                 notes.insert(0, unit)
             if notes:
