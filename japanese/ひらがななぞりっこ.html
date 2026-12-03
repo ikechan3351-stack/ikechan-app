@@ -205,6 +205,11 @@
   .tile.used { visibility: hidden; }
   .tile.shake { animation: shake .4s; background: #ffe9e9; }
   @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  .abc-game .g-word, .abc-game .bal, .abc-game .tile { font-family: var(--ui); }
+  .abc-game .g-word { gap: 2px; }
+  .abc-game .tile { font-size: clamp(1.8rem, 5.5vw, 2.8rem); }
+  .gcase { border: none; border-radius: 999px; background: #fff4f8; padding: 9px 16px; font-size: 1.05rem; font-weight: bold; box-shadow: 0 0 0 2px #f6cfdd inset; }
+  .gcase.on { background: var(--sky); box-shadow: 0 3px 0 #4aa3e0; }
   .g-result { font-size: 1.4rem; font-weight: bold; text-align: center; line-height: 1.7; }
   .g-result .stars { font-size: 2rem; letter-spacing: .05em; word-break: break-all; }
   body.teacher .g-board { width: min(100%, 460px, 50vh); }
@@ -550,7 +555,8 @@ function showTable() {
   }
   view.innerHTML = `
     ${kanaTabs()}
-    ${abcMode() ? `<h1>${appName()}<small>4ほんの せんに あわせて かこう</small></h1>` : '<button class="btn main gamebtn" id="gameBtn">🎈 ことば ゲームで あそぶ</button>'}
+    ${abcMode() ? `<h1>${appName()}<small>4ほんの せんに あわせて かこう</small></h1>` : ''}
+    <button class="btn main gamebtn" id="gameBtn">🎈 ことば ゲームで あそぶ</button>
     <p class="lead">れんしゅうする 字を えらんでね</p>
     <p class="sub">${abcMode() ? 'ひだりの <b>A〜E</b> などを おすと、その 字を じゅんばんに れんしゅうできるよ' : 'うえの <b>〇ぎょう</b> を おすと、その ぎょうを じゅんばんに れんしゅうできるよ'}</p>
     ${secHtml}
@@ -1118,7 +1124,19 @@ function kin(k) {
 }
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // まちがいの 字を n こ えらぶ（ans と word に ある字は のぞく）
+// アルファベットの にている 字（むずかしい）
+const LOOKALIKE_ABC = ['bdpq', 'mnhu', 'uvwy', 'ilj', 'ceoa', 'ft', 'gqy', 'sz', 'rn', 'kx',
+  'EFBP', 'OQCDG', 'MNWV', 'IJLT', 'UVY', 'KXY', 'PRB', 'HN', 'SZ'];
 function decoys(ans, n, level, avoid) {
+  if (isAbc(ans)) {   // アルファベット：同じ 大文字・小文字の 中から
+    const up = ans === ans.toUpperCase(), plain = KANA.abc.all.filter(c => (c === c.toUpperCase()) === up);
+    const row = (KANA.abc.rows.find(r => r.ks.includes(ans)) || { ks: [] }).ks;
+    const near = [...new Set(LOOKALIKE_ABC.filter(g => g.includes(ans)).join(''))];
+    const pools = level === 'hard' ? [near, row, plain] : level === 'mid' ? [row, plain] : [plain];
+    const out = [], ng = new Set([ans, ...(avoid || [])]);
+    pools.forEach(p => shuffle(p).forEach(c => { if (out.length < n && !ng.has(c)) { out.push(c); ng.add(c); } }));
+    return out;
+  }
   const set = KANA[kanaOf(ans) || S.kana], plain = set.all.filter(c => !SMALL.includes(c) && c !== 'ー' && c.normalize('NFD').length === 1);
   const row = (set.rows.find(r => r.ks.includes(ans)) || { ks: [] }).ks.filter(Boolean);
   const near = [...new Set([...kin(ans), ...LOOKALIKE.filter(g => g.includes(ans)).join('')])];
@@ -1137,6 +1155,16 @@ function gRangeKs(range) {
 function gPool(type, range, level) {
   const maxLen = type === 'narabe' ? { easy: 3, mid: 5, hard: 99 }[level] : 99;
   const items = [];
+  if (abcMode()) {   // アルファベット：絵の 英単語（a〜z だけの もの）。大文字の ときは APPLE の ように ぜんぶ 大文字
+    const up = gUpper();
+    gRangeKs(range).filter(k => (k === k.toUpperCase()) === up).forEach(k => (PICS_ABC[k.toLowerCase()] || []).forEach((w, n) => {
+      if (!/^[a-z]+$/.test(w)) return;
+      const W = up ? w.toUpperCase() : w;
+      if (W.includes(k) && W.length <= maxLen) items.push({ k, w: W, src: picSrc(k, n) });
+    }));
+    const seen = new Set();
+    return shuffle(items).filter(it => !seen.has(it.w) && seen.add(it.w)).slice(0, G_N);
+  }
   const ks = gRangeKs(range);
   ks.forEach(k => (PICS[k] || []).forEach((w, n) => { if (toChars(w).length <= maxLen) items.push({ k, w, src: picSrc(k, n) }); }));
   KATA_FROM_HIRA.forEach(([hw, w]) => {
@@ -1149,22 +1177,25 @@ function gPool(type, range, level) {
   return shuffle(items).filter(it => !seen.has(it.w) && seen.add(it.w)).slice(0, G_N);
 }
 
+// アルファベットの ゲームは 小文字（apple）か 大文字（APPLE）か
+const gUpper = () => !!(store.game && store.game.upper);
+// その字の しゅるいで つかえる 行（アルファベットは えらんだ 大文字・小文字の 行だけ）
+const gRowOk = r => abcMode() ? r.sec === (gUpper() ? 0 : 1) : r.ks.some(k => PICS[k]);
 function showGameMenu() {
-  if (ONLY === 'abc') return showTable();
-  if (abcMode()) setKana('hira');
   cleanup(); drawModeChip(); setURL({ game: 1 });
   const set = KANA[S.kana], g = Object.assign({ range: 'all', level: 'easy' }, store.game);
-  if (g.range !== 'all' && g.range !== 'done' && !ROWS[+g.range]) g.range = 'all';
-  const nDone = ALL.filter(k => store.stamps[k] && PICS[k]).length;
+  if (g.range !== 'all' && g.range !== 'done' && !(ROWS[+g.range] && gRowOk(ROWS[+g.range]))) g.range = 'all';
+  const nDone = ALL.filter(k => store.stamps[k] && PICS[k] && (!abcMode() || (k === k.toUpperCase()) === gUpper())).length;
   view.innerHTML = `
-    ${kanaTabs(['hira', 'kata'])}
-    <h1>🎈 ことば ゲーム<small>えを みて、${set.label}の ことばを つくろう</small></h1>
+    ${kanaTabs()}
+    <h1>🎈 ことば ゲーム<small>えを みて、${abcMode() ? 'えいごの' : set.label + 'の'} ことばを つくろう</small></h1>
     <div class="g-opts">
+      ${abcMode() ? `<div class="g-opt"><button class="gcase${gUpper() ? '' : ' on'}" data-up="">こもじ（apple）</button><button class="gcase${gUpper() ? ' on' : ''}" data-up="1">おおもじ（APPLE）</button></div>` : ''}
       <label class="g-opt">どの 字で？
         <select id="gRange">
-          <option value="all">${set.label} ぜんぶ</option>
+          <option value="all">${abcMode() ? (gUpper() ? 'おおもじ' : 'こもじ') : set.label} ぜんぶ</option>
           <option value="done"${nDone ? '' : ' disabled'}>🌸 かけた 字${nDone ? `（${nDone}こ）` : '（まだ ないよ）'}</option>
-          ${ROWS.map((r, i) => r.ks.some(k => PICS[k]) ? `<option value="${i}">${r.name}</option>` : '').join('')}
+          ${ROWS.map((r, i) => gRowOk(r) ? `<option value="${i}">${r.name}</option>` : '').join('')}
         </select></label>
       <div class="g-opt">${G_LEVELS.map(([id, t]) => `<button class="lv${g.level === id ? ' on' : ''}" data-lv="${id}">${t}</button>`).join('')}</div>
     </div>
@@ -1174,7 +1205,8 @@ function showGameMenu() {
     </div>
     <div class="acts"><button class="btn" id="toTable">🔤 ひょうに もどる</button></div>`;
   const sel = view.querySelector('#gRange'); sel.value = g.range; if (sel.value !== g.range) sel.value = 'all';
-  const keep = () => { store.game = { range: sel.value, level: g.level }; save(); };
+  const keep = () => { store.game = { range: sel.value, level: g.level, upper: gUpper() }; save(); };
+  view.querySelectorAll('.gcase').forEach(b => b.onclick = () => { store.game = { range: 'all', level: g.level, upper: !!b.dataset.up }; save(); showGameMenu(); });
   sel.onchange = keep;
   view.querySelectorAll('.lv').forEach(b => b.onclick = () => { g.level = b.dataset.lv; keep(); view.querySelectorAll('.lv').forEach(x => x.classList.toggle('on', x === b)); });
   view.querySelectorAll('.ktab').forEach(b => b.onclick = () => { setKana(b.dataset.kana); showGameMenu(); });
@@ -1189,7 +1221,8 @@ function playGame(type, range, level) {
   let qi = 0, alive = true;
   const timers = [];
   const later = (f, ms) => timers.push(setTimeout(() => alive && f(), ms));
-  cleanup = () => { alive = false; timers.forEach(clearTimeout); };
+  view.classList.toggle('abc-game', abcMode());
+  cleanup = () => { alive = false; timers.forEach(clearTimeout); view.classList.remove('abc-game'); };
   setURL({ game: type });
 
   function frame(q) {
