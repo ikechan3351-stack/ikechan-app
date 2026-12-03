@@ -316,7 +316,7 @@
   <span id="topRight" style="min-width:60px;text-align:right"></span>
 </div>
 <div class="wrap"><div class="card" id="view"></div></div>
-<div class="credit">Kanji Ganba — the 1,026 kanji taught in Japanese elementary school　Stroke order: <a href="https://kanjivg.tagaini.net/" target="_blank" rel="noopener">KanjiVG</a> (CC BY-SA 3.0)　JLPT levels: <a href="http://www.tanos.co.uk/jlpt/" target="_blank" rel="noopener">Jonathan Waller's JLPT lists</a> (CC BY)　Voice: <a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX:四国めたん</a>　<a href="漢字ガンバ.html">日本語版</a></div>
+<div class="credit">Kanji Ganba — the 1,026 kanji taught in Japanese elementary school　Stroke order: <a href="https://kanjivg.tagaini.net/" target="_blank" rel="noopener">KanjiVG</a> (CC BY-SA 3.0)　JLPT levels: <a href="http://www.tanos.co.uk/jlpt/" target="_blank" rel="noopener">Jonathan Waller's JLPT lists</a> (CC BY)　Japanese voice: <a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX:四国めたん</a>　English voice: <a href="https://huggingface.co/hexgrad/Kokoro-82M" target="_blank" rel="noopener">Kokoro</a> (af_heart)　<a href="漢字ガンバ.html">日本語版</a></div>
 <div id="print"></div>
 <script src="kanji-ganba/strokes.js"></script>
 <script src="kanji-ganba/strokes2.js"></script>
@@ -325,6 +325,7 @@
 <script src="kanji-ganba/strokes5.js"></script>
 <script src="kanji-ganba/strokes6.js"></script>
 <script src="kanji-ganba/voice.js"></script>
+<script src="kanji-ganba/voice-en.js"></script>
 <script src="kanji-ganba/en.js"></script>
 <script>
 // 漢字ガンバ 英語版（Kanji Ganba）。外国の人が 漢字を まなぶための 英語の 画面。
@@ -426,28 +427,50 @@ const strokes = n => `${n} stroke${n === 1 ? '' : 's'}`;
 const roHtml = text => S.ro ? `<div class="ro">${esc(romaji(text))}</div>` : '';
 
 // ───────── 音声（日本語版と同じ VOICEVOX の声。なければ ブラウザの日本語の声） ─────────
-let jaVoice = null;
-function pickVoice() { try { jaVoice = speechSynthesis.getVoices().find(v => /^ja/i.test(v.lang)) || null; } catch (e) {} }
-if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-let voiceAudio = null;
-function speak(text) {
-  const id = typeof VOICE !== 'undefined' && VOICE[String(text).replace(/\s+/g, '')];
-  if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
-  if (id) {
-    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
-    const a = new Audio('kanji-ganba/voice/' + id + '.m4a');
-    voiceAudio = a;
-    a.play().catch(() => { if (voiceAudio === a) { voiceAudio = null; ttsSpeak(text); } });
-    return;
-  }
-  ttsSpeak(text);
+// 英語（ことばの意味）は Kokoro（af_heart）の 音声ファイル（voice-en.js）。なければ ブラウザの 英語の 声
+let jaVoice = null, enVoice = null;
+function pickVoice() {
+  try {
+    const vs = speechSynthesis.getVoices();
+    jaVoice = vs.find(v => /^ja/i.test(v.lang)) || null;
+    enVoice = vs.find(v => /^(Samantha|Ava|Allison|Susan|Karen|Google US English|Microsoft (Aria|Jenny|Zira))/.test(v.name)) || vs.find(v => /^en/i.test(v.lang)) || null;
+  } catch (e) {}
 }
-function ttsSpeak(text) {
-  if (!('speechSynthesis' in window)) return;
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+let voiceAudio = null, sayNo = 0;   // sayNo：あたらしく 読みはじめたら、前の「つづき」は 読まない
+function speak(text, then) {
+  const id = typeof VOICE !== 'undefined' && VOICE[String(text).replace(/\s+/g, '')];
+  playFile(id ? 'kanji-ganba/voice/' + id + '.m4a' : '', text, 'ja', then);
+}
+// ことばの意味を 英語で 読む文：かっこを とり、; を , に（tools/build-kanji-en-voice.py と 同じ きまり）
+const enSay = wen => wen.replace(/[()]/g, '').replace(/;/g, ',').replace(/\s+/g, ' ').trim();
+function speakEn(text, then) {
+  const id = typeof VOICE_EN !== 'undefined' && VOICE_EN[text];
+  playFile(id ? 'kanji-ganba/voice-en/' + id + '.m4a' : '', text, 'en', then);
+}
+// 日本語 → 英語 の じゅんに 読む（やま … mountain）
+function speakWord(d) {
+  speak(d.yomi, () => setTimeout(() => speakEn(enSay(d.wen)), 250));
+}
+function playFile(url, text, lang, then) {
+  const no = ++sayNo, next = () => { if (then && no === sayNo) then(); };
+  if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
+  if (!url) { ttsSpeak(text, lang, next); return; }
+  try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
+  const a = new Audio(url);
+  voiceAudio = a;
+  a.onended = next;
+  a.play().catch(() => { if (voiceAudio === a) { voiceAudio = null; ttsSpeak(text, lang, next); } });
+}
+function ttsSpeak(text, lang, next) {
+  if (!('speechSynthesis' in window)) { if (next) next(); return; }
   try {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text.replace(/\s+/g, ''));
-    u.lang = 'ja-JP'; u.rate = 0.85; if (jaVoice) u.voice = jaVoice;
+    const en = lang === 'en';
+    const u = new SpeechSynthesisUtterance(en ? text : text.replace(/\s+/g, ''));
+    u.lang = en ? 'en-US' : 'ja-JP'; u.rate = en ? 0.95 : 0.85;
+    const v = en ? enVoice : jaVoice; if (v) u.voice = v;
+    if (next) u.onend = next;
     speechSynthesis.speak(u);
   } catch (e) {}
 }
@@ -475,7 +498,7 @@ const sfx = {
   clear: () => tone([[784, 0, .2], [988, .12, .2], [1319, .24, .4]]),  // おわり
 };
 // 声は 効果音の あとに
-const sayLater = text => setTimeout(() => speak(text), S.sound ? 420 : 0);
+const sayLater = f => setTimeout(f, S.sound ? 420 : 0);
 
 // ───────── 絵 ─────────
 function pic(k, cls = '') {
@@ -602,7 +625,7 @@ function cards(i) {
         <div class="box"><h3>Readings <span class="lvtag">JLPT N${d.n}</span></h3>
           <div class="in"><span class="tag on">On</span>${rd(d.on)}</div>
           <div class="in" style="padding-top:0"><span class="tag kun">Kun</span>${rd(d.kun)}</div></div>
-        <div class="box"><h3>Word</h3><div class="in"><button class="sp" data-say="${esc(d.yomi)}">🔊</button>
+        <div class="box"><h3>Word</h3><div class="in"><button class="sp" data-word="${d.k}">🔊</button>
           <div class="col"><span><span style="font-family:var(--kj);font-size:1.9rem">${esc(d.word)}</span>（${esc(d.yomi)}）</span>
           <span class="ro">${esc(romaji(d.yomi))}</span><span class="en">${esc(d.wen)}</span></div></div></div>
         <div class="box"><h3>Example sentence</h3><div class="in"><button class="sp" data-say="${esc(d.ex)}">🔊</button>
@@ -613,6 +636,7 @@ function cards(i) {
     ${navi(i, S.set.length)}`;
   bindNavi(i, S.set.length, i2 => cards(i2));
   view.querySelectorAll('[data-say]').forEach(b => b.onclick = () => speak(b.dataset.say));
+  view.querySelectorAll('[data-word]').forEach(b => b.onclick = () => speakWord(K[b.dataset.word]));
 }
 
 // ───────── もんだいの進め方 ─────────
@@ -644,7 +668,7 @@ function question() {
   const st = stepInfo(), k = S.list[S.qi], d = K[k];
   const courseLabel = S.course.length > 1 ? `🚀 ${S.ci + 1}/${S.course.length}  ` : '';
   $pos.textContent = `${courseLabel}${st.n} ${st.t}  ${S.qi + 1} / ${S.list.length}`;
-  let html = '', say = null;
+  let html = '', say = null, sayW = null;
   const actRow = `<div class="msg" id="msg"></div><div class="acts"><button class="btn main hidden" id="go">Next ▶</button></div>`;
 
   if (st.n === 1) {
@@ -683,7 +707,7 @@ function question() {
       <div class="stage">${pic(k)}${yomiBox(d)}${listenBtn(d)}</div>
       <div class="choices">${ch.map(c => `<button class="ch wordch" data-c="${c}">${esc(K[c].word)}</button>`).join('')}</div>`;
   } else if (st.n === 7) {
-    say = d.yomi;   // 画面を ひらいたら ことばを 読む
+    sayW = d;   // 画面を ひらいたら ことばを 日本語 → 英語で 読む
     html = `<p class="q-title" id="wtitle">Watch the stroke order!</p>
       <div class="tabs">
         <button class="tab" data-w="see">👀 Watch</button>
@@ -693,7 +717,7 @@ function question() {
       <div class="stage" style="gap:18px">
         <div style="text-align:center"><div class="word" style="font-size:2.6rem;padding:2px 18px">${esc(d.word)}</div>
           <div style="font-size:1.2rem;margin-top:6px">${esc(d.yomi)}</div>
-          <button class="say" data-say="${esc(d.yomi)}" style="font-size:1rem;margin:4px 0">🔊 Listen</button>
+          <button class="say" data-word="${k}" style="font-size:1rem;margin:4px 0">🔊 Listen</button>
           <div class="ro" style="font-size:1rem">${esc(romaji(d.yomi))}</div>
           <div class="en" style="font-size:1rem">${esc(d.wen)}</div>
           <div style="font-size:1rem;margin-top:4px;color:#4d6488">${strokes((STROKES[k] || { s: [] }).s.length)}</div></div>
@@ -705,7 +729,9 @@ function question() {
   bindNavi(S.qi, S.list.length, i => { S.qi = i; question(); }, stepDone);
   view.querySelectorAll('[data-say]').forEach(b => b.onclick = () => speak(b.dataset.say));
   view.querySelector('#go').onclick = nextQ;
+  view.querySelectorAll('[data-word]').forEach(b => b.onclick = () => speakWord(K[b.dataset.word]));
   if (say) setTimeout(() => speak(say), 300);
+  if (sayW) setTimeout(() => speakWord(sayW), 300);
 
   if (st.n === 4) return bindBuild(d);
   if (st.n === 5) return bindRead(d);
@@ -721,7 +747,7 @@ function success(d) {
   msg.innerHTML = `⭕ ${PRAISE[Math.floor(Math.random() * PRAISE.length)]}<span class="mean"><b>${esc(d.word)}</b>（${esc(d.yomi)}${S.ro ? ` ・ ${esc(romaji(d.yomi))}` : ''}） = ${esc(d.wen)}</span>`;
   view.querySelector('#go').classList.remove('hidden');
   const dot = view.querySelectorAll('.dot')[S.qi]; if (dot) dot.classList.add('done');
-  sfx.ok(); sayLater(d.yomi);
+  sfx.ok(); sayLater(() => speakWord(d));
 }
 
 // えらぶもんだい（1・2・3・6）
@@ -785,7 +811,7 @@ function bindRead(d) {
   view.querySelector('#reveal').onclick = () => {
     view.querySelector('#ry').classList.remove('hidden');
     view.querySelector('#reveal').classList.add('hidden');
-    speak(d.yomi);
+    speakWord(d);
     const go = view.querySelector('#go'); go.textContent = 'I read it! Next ▶';
     S.done[S.qi] = true;
     const dot = view.querySelectorAll('.dot')[S.qi]; if (dot) dot.classList.add('done');
@@ -1034,12 +1060,12 @@ function playGame(type) {
       <button class="btn" id="gQuit">✖ Quit</button></div>`;
   const bindHead = () => { view.querySelector('#gQuit').onclick = quit; view.querySelectorAll('[data-say]').forEach(b => b.onclick = () => speak(b.dataset.say)); };
   const wordAns = d => `<b>${esc(d.word)}</b>（${esc(d.yomi)}${S.ro ? ` ・ <span class="ro">${esc(romaji(d.yomi))}</span>` : ''}） = ${esc(d.wen)}`;
-  function correct(k, miss, ansHtml, sayText) {
+  function correct(k, miss, ansHtml, sayFn) {
     marks[qi] = miss ? '✔' : '⭐';
     if (miss) markMiss(k); else markGood(k);
     const d = view.querySelectorAll('.g-dots span')[qi]; if (d) d.textContent = marks[qi];
     const an = view.querySelector('#gAns'); if (an) { an.className = 'g-ans'; an.innerHTML = '⭕ ' + ansHtml; }
-    sfx.ok(); later(() => speak(sayText), S.sound ? 450 : 250);
+    sfx.ok(); later(sayFn, S.sound ? 450 : 250);
     later(() => { qi++; qi < qs.length ? ask() : result(); }, 2600);
   }
   const tryAgain = () => { sfx.miss(); const an = view.querySelector('#gAns'); if (an) { an.className = 'g-ans msg try'; an.textContent = 'Close! Try again.'; } };
@@ -1065,7 +1091,7 @@ function playGame(type) {
       }
       done = true; b.classList.remove('glow'); b.classList.add('win');
       view.querySelectorAll('.bal').forEach(x => { if (x !== b) x.classList.add('popped'); });
-      correct(k, miss, `${k} = ${esc(d.mean)}　${wordAns(d)}`, d.yomi);
+      correct(k, miss, `${k} = ${esc(d.mean)}　${wordAns(d)}`, () => speakWord(d));
     });
   }
 
@@ -1095,7 +1121,7 @@ function playGame(type) {
       if (at < ps.length - 1) sfx.step();
       at++; slotMiss = 0; const an = view.querySelector('#gAns'); an.textContent = '';
       if (at < ps.length) boxes[at].classList.add('next');
-      else correct(k, miss, `${esc(kanaSentence(d.exk))}${S.ro ? `<br><span class="ro">${esc(roSentence(d.exk))}</span>` : ''}`, d.ex);
+      else correct(k, miss, `${esc(kanaSentence(d.exk))}${S.ro ? `<br><span class="ro">${esc(roSentence(d.exk))}</span>` : ''}`, () => speak(d.ex));
     });
   }
 
@@ -1122,7 +1148,7 @@ function playGame(type) {
       }
       done = true; b.classList.add('ok'); view.querySelectorAll('.fch').forEach(x => { if (x !== b) x.classList.add('dim'); });
       const h = view.querySelector('#gHole'); h.classList.add('fill'); h.textContent = k;
-      correct(k, miss, `${k} = ${esc(d.mean)}　${wordAns(d)}`, d.ex);
+      correct(k, miss, `${k} = ${esc(d.mean)}　${wordAns(d)}`, () => speak(d.ex));
     });
   }
 
@@ -1148,7 +1174,7 @@ function playGame(type) {
       if (cards[a].k === cards[b].k) {
         const k = cards[a].k, d = K[k];
         [a, b].forEach(j => { els[j].classList.remove('open'); els[j].classList.add('done'); });
-        matched++; sfx.ok();
+        matched++; sfx.ok(); setTimeout(() => speakWord(d), S.sound ? 450 : 0);
         if (missOf[k]) markMiss(k); else markGood(k);
         view.querySelector('#gAns').innerHTML = '⭕ ' + wordAns(d);
         if (matched === qs.length) later(() => {
