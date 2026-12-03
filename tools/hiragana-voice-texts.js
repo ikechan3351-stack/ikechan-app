@@ -1,4 +1,4 @@
-const fs=require('fs');const h=fs.readFileSync(process.argv[2],'utf8');
+const fs=require('fs');var location={search:''};const h=fs.readFileSync(process.argv[2],'utf8');
 const pics=fs.readFileSync(process.argv[3],'utf8');
 const a=h.indexOf('const KANA'),b=h.indexOf('const PENS');const p=h.match(/const PRAISE = .*;/)[0];
 const code=pics+'\n'+h.slice(a,b).replace('let ROWS','var ROWS')+'\n'+p+`

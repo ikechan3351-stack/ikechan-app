@@ -29,9 +29,14 @@ def kata(s):
 def key(t):
     return ''.join(t.split())
 
+# 読みかた・アクセントを 手で きめる もの（AquesTalk風の よみ。' のまえが 高い）
+KANA_FIX = {'シー': "シ'イ", 'ジー': "ジ'イ", 'ダブリュー': "ダ'ブリュウ"}
+
 def make(text, out):
     q = json.loads(post('/audio_query', {'text': text, 'speaker': SPEAKER}))
-    if len(key(text)) == 1:  # 1文字：字のとおりに読む（を・ぢ・づ は 音どおり）
+    if key(text) in KANA_FIX:
+        q['accent_phrases'] = json.loads(post('/accent_phrases', {'text': KANA_FIX[key(text)], 'speaker': SPEAKER, 'is_kana': 'true'}))
+    elif len(key(text)) == 1:  # 1文字：字のとおりに読む（を・ぢ・づ は 音どおり）
         k = {'ヲ': 'オ', 'ヂ': 'ジ', 'ヅ': 'ズ'}.get(kata(text), kata(text))
         q['accent_phrases'] = json.loads(post('/accent_phrases', {'text': k + "'", 'speaker': SPEAKER, 'is_kana': 'true'}))
     q['speedScale'] = SPEED
