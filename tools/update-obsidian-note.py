@@ -53,8 +53,11 @@ def build(index_html, repo):
         sys.exit('index.html にアプリの表（const D=[...]）か教科の表（const SUBJ=[...]）が見つかりません')
     subjects = dict(zip(*[iter(values(subj.group(1)))] * 2))
     groups, warnings = {k: [] for k in subjects}, []
-    learn = repo / 'japanese' / 'learn-japanese.html'
-    learn_page = learn.read_text(encoding='utf-8') if learn.exists() else ''
+    # フラグごとの入り口ページ。そのフラグの教材は、このページの表にも書く（パスはページから見た場所）
+    SUB_PAGES = {}
+    for flag, page, what in (('f', 'japanese/learn-japanese.html', '外国の人向け'), ('k', 'kids.html', '低学年の子ども向け')):
+        f = repo / page
+        SUB_PAGES[flag] = (page, f.read_text(encoding='utf-8') if f.exists() else '', what)
     for line in data.group(1).splitlines():
         m = ROW_RE.match(line)
         if not m:
@@ -69,8 +72,10 @@ def build(index_html, repo):
         path = row[6]
         if not path.startswith(('http://', 'https://')) and not (repo / path.split('?')[0]).exists():
             warnings.append(f'リンク先のファイルがありません: {path}')
-        if 'f' in row[8] and row[6].split('/')[-1] not in learn_page:
-            warnings.append(f'外国の人向け（f）なのに japanese/learn-japanese.html にのっていません: {row[4]}')
+        for flag, (page, text, what) in SUB_PAGES.items():
+            rel = row[6].split('/', 1)[1] if '/' in page and row[6].startswith(page.split('/')[0] + '/') else row[6]
+            if flag in row[8] and f"'{rel}'" not in text:
+                warnings.append(f'{what}（{flag}）なのに {page} にのっていません: {row[4]}')
         groups[row[0]].append(row)
 
     lines, total = [], 0
@@ -85,7 +90,7 @@ def build(index_html, repo):
         lines.append('| 教材 | 学年 | 内容 |')
         lines.append('|---|---|---|')
         for _, g1, g2, ico, title, desc, path, unit, flags in rows:
-            notes = [n for f, n in (('t', '先生モード・授業向け'), ('x', '起動に少し時間がかかります'), ('f', '外国の人向け')) if f in flags]
+            notes = [n for f, n in (('t', '先生モード・授業向け'), ('x', '起動に少し時間がかかります'), ('f', '外国の人向け'), ('k', '低学年ページ')) if f in flags]
             if unit:
                 notes.insert(0, unit)
             if notes:
