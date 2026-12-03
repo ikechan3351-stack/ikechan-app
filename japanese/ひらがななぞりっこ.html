@@ -265,7 +265,7 @@
   </div>
 </div>
 <div class="wrap"><div class="card" id="view"></div></div>
-<div class="credit"><span id="appName">もじ なぞりっこ</span><span id="abcCredit" style="display:none">　字の名前の声：<a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX:四国めたん</a>　英語の声：ブラウザの読み上げ</span><span id="kanaCredit">　書きじゅんのデータ：<a href="https://kanjivg.tagaini.net/" target="_blank" rel="noopener">KanjiVG</a>（CC BY-SA 3.0）　声：<a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX:四国めたん</a></span></div>
+<div class="credit"><span id="appName">もじ なぞりっこ</span><span id="abcCredit" style="display:none">　英語の声：<a href="https://huggingface.co/hexgrad/Kokoro-82M" target="_blank" rel="noopener">Kokoro</a>（af_heart）　ほめる声：<a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX:四国めたん</a></span><span id="kanaCredit">　書きじゅんのデータ：<a href="https://kanjivg.tagaini.net/" target="_blank" rel="noopener">KanjiVG</a>（CC BY-SA 3.0）　声：<a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX:四国めたん</a></span></div>
 <div id="print"></div>
 
 <script src="hiragana/strokes.js"></script>
@@ -275,6 +275,7 @@
 <script src="hiragana/pics.js"></script>
 <script src="hiragana/pics-abc.js"></script>
 <script src="hiragana/voice.js"></script>
+<script src="hiragana/voice-en.js"></script>
 <script src="hiragana/voice-phrase.js"></script>
 <script>
 'use strict';
@@ -330,10 +331,7 @@ function drawName() { document.title = appName(); const n = document.getElementB
 const kanaOf = k => Object.keys(KANA).find(id => KANA[id].all.includes(k));
 const SMALL = 'っゃゅょッャュョ';
 // 読み上げ：小さい字と のばす ぼうは 名前で よむ
-// アルファベットの 字の 名前は 四国めたんの 声で 日本語よみ（英単語 apple などは ブラウザの 英語の 声）
-const ABC_NAME = { a: 'エー', b: 'ビー', c: 'シー', d: 'ディー', e: 'イー', f: 'エフ', g: 'ジー', h: 'エイチ', i: 'アイ', j: 'ジェー', k: 'ケー', l: 'エル', m: 'エム',
-  n: 'エヌ', o: 'オー', p: 'ピー', q: 'キュー', r: 'アール', s: 'エス', t: 'ティー', u: 'ユー', v: 'ブイ', w: 'ダブリュー', x: 'エックス', y: 'ワイ', z: 'ゼット' };
-const sayName = k => isAbc(k) ? ABC_NAME[k.toLowerCase()] : k === 'ー' ? 'のばす ぼう' : SMALL.includes(k) ? 'ちいさい ' + String.fromCharCode(k.charCodeAt(0) + 1) : k;
+const sayName = k => isAbc(k) ? k.toUpperCase() : k === 'ー' ? 'のばす ぼう' : SMALL.includes(k) ? 'ちいさい ' + String.fromCharCode(k.charCodeAt(0) + 1) : k;
 // 字：[絵, ことば]（ことばの中の その字を 色でしめす）。ない字は、絵なしで 字だけ 出す
 const WORDS = {
   'あ': ['🐜', 'あり'], 'い': ['🐶', 'いぬ'], 'う': ['🐰', 'うさぎ'], 'え': ['🚉', 'えき'], 'お': ['🍙', 'おにぎり'],
@@ -424,20 +422,27 @@ if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged 
 // 読み上げ：VOICEVOX（四国めたん）の音声があれば それを、なければ ブラウザの声で よむ
 let voiceAudio = null;
 function speak(text) {
-  // 英語（アルファベット・英単語）は ブラウザの 英語の 声で よむ
-  if (/^[\x00-\x7f]+$/.test(text)) { if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; } ttsSpeak(text, 'en'); return; }
+  // 英語（アルファベット・英単語）は Kokoro（af_heart）の 音声。ない ときは ブラウザの 英語の 声
+  if (/^[\x00-\x7f]+$/.test(text)) { playFile(enVoiceUrl(text), text, 'en'); return; }
   const t0 = String(text).replace(/\s+/g, '');
   // カタカナの ことばは、同じ よみの ひらがなの 音声でも よめる（パンダ → ぱんだ）
   const id = typeof VOICE !== 'undefined' && (VOICE[t0] || VOICE[t0.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))]);
+  playFile(id ? 'hiragana/voice/' + id + '.m4a' : '', text);
+}
+// 英語の 音声ファイル：字は 大文字（A）、単語は 小文字（apple）で ひく
+const enVoiceUrl = text => {
+  const t = String(text).trim(), key = /^[A-Za-z]$/.test(t) ? t.toUpperCase() : t.toLowerCase();
+  const id = typeof VOICE_EN !== 'undefined' && VOICE_EN[key];
+  return id ? 'hiragana/voice-en/' + id + '.m4a' : '';
+};
+// 音声ファイルを ならす。ない・ならせない ときは ブラウザの 声で よむ
+function playFile(url, text, lang) {
   if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
-  if (id) {
-    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
-    const a = new Audio('hiragana/voice/' + id + '.m4a');
-    voiceAudio = a;
-    a.play().catch(() => { if (voiceAudio === a) { voiceAudio = null; ttsSpeak(text); } });
-    return;
-  }
-  ttsSpeak(text);
+  if (!url) { ttsSpeak(text, lang); return; }
+  try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
+  const a = new Audio(url);
+  voiceAudio = a;
+  a.play().catch(() => { if (voiceAudio === a) { voiceAudio = null; ttsSpeak(text, lang); } });
 }
 function ttsSpeak(text, lang) {
   if (!('speechSynthesis' in window)) return;
@@ -894,7 +899,7 @@ function confetti() {
 const voiceId = k => typeof VOICE !== 'undefined' && (VOICE[k] || VOICE[k.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))]);
 // 読み上げ（speak）と 同じく、ならす たびに <audio> を あたらしく 作る
 // （まえに 作って おいた 音を あとで ならす やり方は、Chromebook で 鳴らないことが あった）
-const traceVoice = { key: null, url: '', text: '', cur: null, last: -1e9 };
+const traceVoice = { key: null, url: '', next: '', text: '', cur: null, last: -1e9 };
 const VOICE_EVERY_MS = 3000;
 function loadTraceVoice(k, word) {
   const key = k + '|' + word;
@@ -904,12 +909,15 @@ function loadTraceVoice(k, word) {
   // 「ことばの、字」の 声（voice-phrase）。ない ときは 字だけの 声
   const pid = typeof VOICE_PHRASE !== 'undefined' && VOICE_PHRASE[key], id = voiceId(k);
   traceVoice.url = pid ? 'hiragana/voice-phrase/' + pid + '.m4a' : id ? 'hiragana/voice/' + id + '.m4a' : '';
-  // アルファベットは 字の 名前を 四国めたんで「エー」、つづけて 英単語を ブラウザの 英語の 声で「apple」
-  traceVoice.text = '';
+  // アルファベットは「A」→「apple」と 2つの 音声を つづけて ならす（声は Kokoro:af_heart）。
+  // 音声ファイルが ない ときは ブラウザの 英語の 声で「A, apple」
+  traceVoice.text = ''; traceVoice.next = '';
   if (isAbc(k)) {
-    const nid = voiceId(sayName(k));
-    traceVoice.url = nid ? 'hiragana/voice/' + nid + '.m4a' : '';
-    traceVoice.text = nid ? word : `${k.toUpperCase()}, ${word}`;
+    const u1 = enVoiceUrl(k), u2 = enVoiceUrl(word);
+    traceVoice.url = u1 && u2 ? u1 : '';
+    traceVoice.next = traceVoice.url ? u2 : '';
+    traceVoice.text = traceVoice.url ? '' : `${k.toUpperCase()}, ${word}`;
+    if (traceVoice.next) try { fetch(traceVoice.next).catch(() => {}); } catch (e) {}
   }
   if (traceVoice.url) try { fetch(traceVoice.url).catch(() => {}); } catch (e) {}   // さきに よみこんで おく
 }
@@ -926,14 +934,16 @@ function traceSay() {
   if (traceVoice.text) try { busy = busy || speechSynthesis.speaking; } catch (e) {}
   if (now - traceVoice.last < VOICE_EVERY_MS || busy) return;
   traceVoice.last = now;
-  const t = traceVoice.text;
-  if (!traceVoice.url) { ttsSpeak(t, 'en'); return; }
+  if (!traceVoice.url) { ttsSpeak(traceVoice.text, 'en'); return; }
   try {
     if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
-    const a = new Audio(traceVoice.url);
+    const a = new Audio(traceVoice.url), next = traceVoice.next;
     traceVoice.cur = a;
-    if (t) a.onended = () => { if (traceVoice.cur === a) ttsSpeak(t, 'en'); };   // 字の 名前の あとに 英単語
-    a.play().catch(() => { if (traceVoice.cur === a) { traceVoice.cur = null; if (t) ttsSpeak(t, 'en'); } });
+    if (next) a.onended = () => {   // 字の 名前の あとに 英単語
+      if (traceVoice.cur !== a) return;
+      const b = new Audio(next); traceVoice.cur = b; b.play().catch(() => { if (traceVoice.cur === b) traceVoice.cur = null; });
+    };
+    a.play().catch(() => { if (traceVoice.cur === a) traceVoice.cur = null; });
   } catch (e) {}
 }
 
