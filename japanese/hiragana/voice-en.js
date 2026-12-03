@@ -104,5 +104,10 @@ const VOICE_EN = {
 "yogurt": "f05810a0",
 "zebra": "80ac25e4",
 "zoo": "906a28b9",
-"zipper": "ecef401c"
+"zipper": "ecef401c",
+"great job!": "35054b03",
+"awesome!": "9435d2af",
+"beautiful writing!": "5c363962",
+"perfect!": "47007e87",
+"excellent!": "036081b9"
 };

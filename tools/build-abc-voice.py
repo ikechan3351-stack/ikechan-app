@@ -3,7 +3,8 @@
 
 つかいかた：~/kokoro-tts/bin/python tools/build-abc-voice.py [--redo]
 - Kokoro は ~/kokoro-tts に 入れてある（Python 3.12 の venv。pip install kokoro soundfile）。
-- 字の名前（A〜Z）と、絵の英単語（hiragana/pics-abc.js と アプリの WORDS_EN）を
+- 字の名前（A〜Z）と、絵の英単語（hiragana/pics-abc.js と アプリの WORDS_EN）、
+  英語版 kana-tracing-en.html の ほめことば（PRAISE・EN_SAY）を
   japanese/hiragana/voice-en/<番号>.m4a と japanese/hiragana/voice-en.js にする。
 - もうあるファイルは作り直さない（--redo で ぜんぶ 作り直す）。
 - 読み（発音記号）を 表示するので、おかしな ものが ないか 見る。字の名前は 発音記号で 指定している。
@@ -15,6 +16,7 @@ from kokoro import KPipeline
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, 'japanese', 'ひらがななぞりっこ.html')
+EN_APP = os.path.join(ROOT, 'japanese', 'kana-tracing-en.html')   # 英語版（Kana Tracing）の ほめことば
 PICS = os.path.join(ROOT, 'japanese', 'hiragana', 'pics-abc.js')
 OUT = os.path.join(ROOT, 'japanese', 'hiragana', 'voice-en')
 JS = os.path.join(ROOT, 'japanese', 'hiragana', 'voice-en.js')
@@ -35,10 +37,14 @@ def words():
     block = h[h.index('const WORDS_EN'):]
     block = block[:block.index('};')]
     w += re.findall(r"\['[^']*', '([^']+)'\]", block)
+    e = open(EN_APP, encoding='utf-8').read()
+    for name in ('PRAISE', 'EN_SAY'):
+        m = re.search(r'const ' + name + r' = \[([^\]]*)\]', e)
+        if m: w += re.findall(r"'([^']+)'", m.group(1))
     seen, out = set(), []
     for x in w:
         x = x.lower()
-        if re.fullmatch(r'[a-z][a-z -]+', x) and x not in seen:   # 1字（pics-abc.js の 見出し）は のぞく
+        if re.fullmatch(r"[a-z][a-z ,.!?'-]+", x) and x not in seen:   # 1字（pics-abc.js の 見出し）は のぞく
             seen.add(x); out.append(x)
     return out
 

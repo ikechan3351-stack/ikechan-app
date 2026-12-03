@@ -211,7 +211,7 @@
   </div>
 </div>
 <div class="wrap"><div class="card" id="view"></div></div>
-<div class="credit"><span id="appName">Kana Tracing</span>　Stroke order data: <a href="https://kanjivg.tagaini.net/" target="_blank" rel="noopener">KanjiVG</a> (CC BY-SA 3.0)　Voice: <a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX: Shikoku Metan</a></div>
+<div class="credit"><span id="appName">Kana Tracing</span>　Stroke order data: <a href="https://kanjivg.tagaini.net/" target="_blank" rel="noopener">KanjiVG</a> (CC BY-SA 3.0)　Japanese voice: <a href="https://voicevox.hiroshiba.jp/" target="_blank" rel="noopener">VOICEVOX: Shikoku Metan</a>　English voice: <a href="https://huggingface.co/hexgrad/Kokoro-82M" target="_blank" rel="noopener">Kokoro</a> (af_heart)</div>
 <div id="print"></div>
 
 <script src="hiragana/strokes.js"></script>
@@ -220,6 +220,7 @@
 <script src="hiragana/pics.js"></script>
 <script src="hiragana/words-en.js"></script>
 <script src="hiragana/voice.js"></script>
+<script src="hiragana/voice-en.js"></script>
 <script src="hiragana/voice-phrase.js"></script>
 <script>
 'use strict';
@@ -392,20 +393,27 @@ if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged 
 // 読み上げ：VOICEVOX（四国めたん）の音声があれば それを、なければ ブラウザの声で よむ
 let voiceAudio = null;
 function speak(text) {
-  // 英語（アルファベット・英単語）は ブラウザの 英語の 声で よむ
-  if (/^[\x00-\x7f]+$/.test(text)) { if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; } ttsSpeak(text, 'en'); return; }
+  // 英語（アルファベット・英単語）は Kokoro（af_heart）の 音声。ない ときは ブラウザの 英語の 声
+  if (/^[\x00-\x7f]+$/.test(text)) { playFile(enVoiceUrl(text), text, 'en'); return; }
   const t0 = String(text).replace(/\s+/g, '');
   // カタカナの ことばは、同じ よみの ひらがなの 音声でも よめる（パンダ → ぱんだ）
   const id = typeof VOICE !== 'undefined' && (VOICE[t0] || VOICE[t0.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))]);
+  playFile(id ? 'hiragana/voice/' + id + '.m4a' : '', text);
+}
+// 英語の 音声ファイル：字は 大文字（A）、単語は 小文字（apple）で ひく
+const enVoiceUrl = text => {
+  const t = String(text).trim(), key = /^[A-Za-z]$/.test(t) ? t.toUpperCase() : t.toLowerCase();
+  const id = typeof VOICE_EN !== 'undefined' && VOICE_EN[key];
+  return id ? 'hiragana/voice-en/' + id + '.m4a' : '';
+};
+// 音声ファイルを ならす。ない・ならせない ときは ブラウザの 声で よむ
+function playFile(url, text, lang) {
   if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
-  if (id) {
-    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
-    const a = new Audio('hiragana/voice/' + id + '.m4a');
-    voiceAudio = a;
-    a.play().catch(() => { if (voiceAudio === a) { voiceAudio = null; ttsSpeak(text); } });
-    return;
-  }
-  ttsSpeak(text);
+  if (!url) { ttsSpeak(text, lang); return; }
+  try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
+  const a = new Audio(url);
+  voiceAudio = a;
+  a.play().catch(() => { if (voiceAudio === a) { voiceAudio = null; ttsSpeak(text, lang); } });
 }
 function ttsSpeak(text, lang) {
   if (!('speechSynthesis' in window)) return;
