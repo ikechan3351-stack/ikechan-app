@@ -114,12 +114,33 @@
   .status.dirty { color: #c62828; font-weight: bold; }
   .soon { text-align: center; color: #6b7f92; padding: 30px 10px; }
 
+  /* 集計 */
+  .warn { background: #fff3e0; border: 2px solid #ffb74d; color: #6d3d00; border-radius: 12px; padding: 10px 12px; font-size: 0.9rem; line-height: 1.6; }
+  .warn button { border: 1px solid #ffb74d; background: #fff; color: #6d3d00; border-radius: 8px; font-family: inherit; font-size: 0.8rem; padding: 1px 6px; margin: 2px 2px 0 0; cursor: pointer; }
+  table.stbl { border-collapse: collapse; width: 100%; font-size: 0.9rem; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .stbl th, .stbl td { border: 1px solid #d5e1ea; padding: 4px 6px; text-align: right; white-space: nowrap; }
+  .stbl th { background: #e8f1f8; color: #1a3f60; text-align: center; font-size: 0.82rem; }
+  .stbl td.nm { text-align: left; font-weight: bold; }
+  .stbl tr.child td { color: #5c6f80; font-size: 0.82rem; }
+  .stbl tr.child td.nm { font-weight: normal; padding-left: 1.2em; }
+  .stbl tr.unknown td { background: #f3f5f7; color: #78909c; }
+  .stbl tr.sum td { background: #f4f8fb; font-weight: bold; border-top: 2px solid #9fb6c9; }
+  .stbl tr.days td { background: #fafcfd; color: #4a6a88; font-size: 0.82rem; }
+  .stbl td.zero { color: #c0ccd6; }
+  .stbl td.year { font-weight: bold; background: #f4f8fb; }
+  .stbl td.minus { color: #c62828; font-weight: bold; }
+  .stbl td.plus { color: #2e7d32; }
+  .bar { display: inline-block; width: 60px; height: 9px; background: #e3ecf3; border-radius: 5px; vertical-align: middle; margin-right: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: #42a5f5; }
+  .bar i.full { background: #43a047; }
+
   /* 印刷用（画面ではかくす） */
   #printArea { display: none; }
   @media print {
     @page { size: A4 landscape; margin: 8mm; }
     body { background: #fff; padding: 0; display: block; min-height: 0; }
     body > *:not(#printArea) { display: none !important; }
+    #printArea h4.pb { break-before: page; margin-top: 0; }
     #printArea { display: block; color: #000; font-family: "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif; }
   }
   .pr-title { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 3mm; }
@@ -137,6 +158,10 @@
   table.ref { margin-top: 3mm; }
   table.ref td { height: 8.5mm; }
   .pr-legend { font-size: 8.5pt; margin-top: 1mm; }
+  #printArea h4 { margin: 4mm 0 1.5mm; font-size: 11pt; }
+  #printArea table.stbl { font-size: 8.5pt; }
+  #printArea .stbl th, #printArea .stbl td { border-color: #666; padding: 0.8mm 1.5mm; }
+  #printArea .pr-note { font-size: 8pt; margin-top: 2mm; }
 </style>
 </head>
 <body>
@@ -158,7 +183,7 @@
   <div class="tabs" id="tabs" hidden>
     <button class="tab on" data-tab="week">毎日の時間割（週案）</button>
     <button class="tab" data-tab="base">基本時間割</button>
-    <button class="tab" disabled title="つくり中">集計（つくり中）</button>
+    <button class="tab" data-tab="sum">集計</button>
   </div>
 
   <!-- 毎日の時間割（週案） -->
@@ -192,6 +217,27 @@
       <div class="summary" id="summary"></div>
       <div class="total" id="total"></div>
       <p class="hint" id="aimHint"></p>
+    </div>
+  </div>
+
+  <!-- 集計 -->
+  <div id="sumView" hidden>
+    <div class="card weeknav">
+      <span class="label" id="sumTitle">年度の集計</span>
+      <span class="teacher" id="sumInfo"></span>
+      <span class="spacer"></span>
+      <button class="btn main" id="printSum">🖨 集計を印刷</button>
+    </div>
+    <div class="warn" id="sumWarn" hidden></div>
+    <div class="card">
+      <h2>学期ごと・年間</h2>
+      <div class="scroll"><table class="stbl" id="termTbl"></table></div>
+      <p class="hint" id="termHint"></p>
+    </div>
+    <div class="card">
+      <h2>月ごと</h2>
+      <div class="scroll"><table class="stbl" id="monthTbl"></table></div>
+      <p class="hint">入力した時間割のコマ数です（休みの日は数えません）。週が月をまたぐときも、1日ずつその月に数えます。</p>
     </div>
   </div>
 
@@ -257,6 +303,9 @@ const DEMO_SUBJECTS = [
 ];
 /* おためし用の祝日（本物は Google の「日本の祝日」カレンダーから読む） */
 const DEMO_HOLIDAYS = {
+  '2026-04-29':'昭和の日','2026-05-04':'みどりの日','2026-05-05':'こどもの日','2026-05-06':'振替休日','2026-07-20':'海の日',
+  '2026-08-11':'山の日','2026-09-21':'敬老の日','2026-09-22':'国民の休日','2026-09-23':'秋分の日','2026-10-12':'スポーツの日',
+  '2026-11-03':'文化の日','2026-11-23':'勤労感謝の日',
   '2027-01-01':'元日','2027-01-11':'成人の日','2027-02-11':'建国記念の日','2027-02-23':'天皇誕生日','2027-03-22':'振替休日',
   '2027-04-29':'昭和の日','2027-05-03':'憲法記念日','2027-05-04':'みどりの日','2027-05-05':'こどもの日','2027-07-19':'海の日',
   '2027-08-11':'山の日','2027-09-20':'敬老の日','2027-09-23':'秋分の日','2027-10-11':'スポーツの日','2027-11-03':'文化の日',
@@ -309,12 +358,23 @@ const DEMO = {
     localStorage.setItem('jisu-demo-week', JSON.stringify(all));
     return { ok: true, savedAt: nowHM() };
   },
+  getSummary(className) {
+    const y = DEMO.getInitData().settings.year;
+    const from = y + '-04-01', to = (y + 1) + '-04-01';
+    const mine = demoLoad('jisu-demo-week')[className] || {};
+    const records = Object.keys(mine).filter(d => d >= from && d < to)
+      .map(d => ({ date: d, off: !!mine[d].off, subjects: mine[d].subjects || [] }));
+    const holidays = {};
+    Object.keys(DEMO_HOLIDAYS).forEach(d => { if (d >= from && d < to) holidays[d] = DEMO_HOLIDAYS[d]; });
+    return { year: y, records, holidays };
+  },
 };
 function nowHM() { const t = new Date(); return t.getHours() + ':' + pad(t.getMinutes()); }
 
 /* ───────── 画面の状態 ───────── */
 let INIT = null;       // 設定・学級・教科
-let tab = 'week';      // 'week' か 'base'
+let tab = 'week';      // 'week'・'base'・'sum'
+let summary = null;    // 集計の結果
 let base = null;       // 基本時間割 { 月:[...], ... }
 let week = null;       // 週の記録 { monday, days:[{date, off, event, subjects, memos, mid, home, bring, homework, holiday, outside}] }
 let monday = mondayOf(ymd(new Date()));
@@ -374,9 +434,7 @@ async function start() {
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.tab === tab) return;
     if (!okToLeave()) return;
-    tab = b.dataset.tab;
-    document.querySelectorAll('.tab[data-tab]').forEach(x => x.classList.toggle('on', x === b));
-    loadClass(currentClass);
+    switchTab(b.dataset.tab);
   }));
 
   $('prevWeek').addEventListener('click', () => goWeek(addDays(monday, -7)));
@@ -385,13 +443,19 @@ async function start() {
   $('weekPick').addEventListener('change', e => { if (e.target.value) goWeek(mondayOf(e.target.value)); });
   $('fillBase').addEventListener('click', fillFromBase);
   $('printBtn').addEventListener('click', printWeek);
+  $('printSum').addEventListener('click', printSummary);
 
   buildPalette();
   $('saveBtn').addEventListener('click', save);
   $('topCard').hidden = false;
   $('tabs').hidden = false;
-  $('dock').hidden = false;
   await loadClass(cs.value);
+}
+
+function switchTab(name) {
+  tab = name;
+  document.querySelectorAll('.tab[data-tab]').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+  loadClass(currentClass);
 }
 
 function goWeek(m) {
@@ -407,10 +471,13 @@ async function loadClass(name) {
   $('teacher').textContent = c.teacher ? '担任：' + c.teacher : '';
   $('weekView').hidden = tab !== 'week';
   $('baseView').hidden = tab !== 'base';
+  $('sumView').hidden = tab !== 'sum';
+  $('dock').hidden = tab === 'sum';
   $('status').textContent = '読みこみ中…'; $('status').className = 'status';
   try {
     base = await api('getBase', name);
     if (tab === 'week') week = makeWeek(await api('getWeek', name, monday));
+    if (tab === 'sum') summary = countYear(await api('getSummary', name));
   } catch (e) { showError(e); return; }
   setDirty(false);
   $('status').textContent = '';
@@ -419,7 +486,9 @@ async function loadClass(name) {
 }
 
 function render() {
-  if (tab === 'week') renderWeek(); else { renderGrid(); renderSummary(); }
+  if (tab === 'week') renderWeek();
+  else if (tab === 'sum') renderSum();
+  else { renderGrid(); renderSummary(); }
 }
 
 /* ───────── 週のデータ ───────── */
@@ -671,6 +740,156 @@ function renderSummary() {
   $('aimHint').textContent = g
     ? '「めやす」は、標準時数を' + weeks + '週でわった1週間あたりの時数です。赤いわくは、めやすより少ない教科です（行事などで調整することもあります）。書写・保健は国語・体育の中に数えます。'
     : 'この学級は学年が決まっていないので、標準時数のめやすは出していません。';
+}
+
+/* ───────── 集計 ───────── */
+const MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
+const fmt1 = x => String(Math.round(x * 10) / 10);
+
+/**
+ * 1年度分の記録を数える。
+ *  入力ずみ：記録した授業日の時間割のコマ数（月・学期・年間）
+ *  見込み　：入力ずみ ＋ まだ入力していない授業日を基本時間割で数えたもの
+ *  書写・保健のような内数の教科は、親の教科（国語・体育）にもたして数える。
+ */
+function countYear(res) {
+  const S = INIT.settings;
+  const today = ymd(new Date());
+  const recs = {};
+  res.records.forEach(r => { recs[r.date] = r; });
+  const box = () => ({ m: new Array(12).fill(0), t: [0, 0, 0], y: 0, f: 0 });
+  const cnt = {};
+  const total = box();
+  const days = box();       // 授業日の数
+  const missing = [];       // 今日までで、まだ入力していない授業日
+  let entered = 0, later = 0;
+
+  const add = (name, mi, ti, forecast) => {
+    const targets = [total, cnt[name] || (cnt[name] = box())];
+    const s = subjectOf(name);
+    if (s && s.parent) targets.push(cnt[s.parent] || (cnt[s.parent] = box()));
+    targets.forEach(b => {
+      if (forecast) { b.f++; return; }
+      b.m[mi]++; b.y++;
+      if (ti >= 0) b.t[ti]++;
+    });
+  };
+
+  for (let date = res.year + '-04-01'; date < (res.year + 1) + '-04-01'; date = addDays(date, 1)) {
+    const d = (parseYmd(date).getDay() + 6) % 7;
+    const mi = (parseYmd(date).getMonth() + 9) % 12; // 4月→0 … 3月→11
+    const ti = S.terms.findIndex(t => t.start && t.end && date >= t.start && date <= t.end);
+    const r = recs[date];
+    if (r) {
+      if (r.off) continue;
+      days.m[mi]++; days.y++; if (ti >= 0) days.t[ti]++;
+      entered++;
+      r.subjects.forEach(n => { if (n) add(n, mi, ti, false); });
+      continue;
+    }
+    if (d > 4 || ti < 0 || res.holidays[date] !== undefined) continue; // 土日・学期の外・祝日
+    if (date <= today) missing.push(date);
+    later++;
+    days.f++;
+    for (let p = 0; p < S.periods[d]; p++) { const n = base[DAYS[d]][p]; if (n) add(n, mi, ti, true); }
+  }
+  return { year: res.year, cnt, total, days, missing, entered, later };
+}
+
+/** 表に出す行：教科シートの順（標準時数があるか、数があるもの）＋ 教科シートにない名前 */
+function sumRows() {
+  const g = gradeOf();
+  const rows = [];
+  INIT.subjects.forEach(s => {
+    const c = summary.cnt[s.name];
+    const std = g ? s.standard[g - 1] : null;
+    if (!std && !(c && (c.y || c.f))) return;
+    rows.push({ name: s.name, label: s.parent ? 'うち ' + s.name : s.name, c: c || { m: new Array(12).fill(0), t: [0, 0, 0], y: 0, f: 0 }, std, cls: s.parent ? 'child' : '' });
+  });
+  Object.keys(summary.cnt).filter(n => !subjectOf(n)).forEach(n => {
+    rows.push({ name: n, label: n + '（教科シートにない名前）', c: summary.cnt[n], std: null, cls: 'unknown' });
+  });
+  return rows;
+}
+
+function stdTotal() {
+  const g = gradeOf();
+  if (!g) return null;
+  return INIT.subjects.filter(s => !s.parent).reduce((a, s) => a + (s.standard[g - 1] || 0), 0) || null;
+}
+
+const num = (x, extra) => '<td class="' + (x ? '' : 'zero ') + (extra || '') + '">' + x + '</td>';
+
+function termTableHtml(withBar) {
+  const hasStd = !!gradeOf();
+  let h = '<tr><th>教科</th>' + [0, 1, 2].map(i => '<th>' + (i + 1) + '学期</th>').join('') +
+    '<th>年間<br>（入力ずみ）</th>' + (hasStd ? '<th>標準時数</th><th>充足率</th>' : '') +
+    '<th>年度末の<br>見込み</th>' + (hasStd ? '<th>見込みの<br>過不足</th>' : '') + '</tr>';
+  const line = (label, c, std, cls) => {
+    let r = '<tr class="' + cls + '"><td class="nm">' + esc(label) + '</td>' + c.t.map(x => num(x)).join('') + num(c.y, 'year');
+    if (hasStd) {
+      r += '<td>' + (std == null ? '' : std) + '</td>';
+      if (std) {
+        const rate = c.y / std * 100;
+        r += '<td>' + (withBar ? '<span class="bar"><i class="' + (rate >= 100 ? 'full' : '') + '" style="width:' + Math.min(100, rate) + '%"></i></span>' : '') + fmt1(rate) + '%</td>';
+      } else r += '<td></td>';
+    }
+    const fc = c.y + c.f;
+    r += '<td>' + fc + '</td>';
+    if (hasStd) {
+      if (std) { const diff = fc - std; r += '<td class="' + (diff < 0 ? 'minus' : 'plus') + '">' + (diff > 0 ? '+' : diff < 0 ? '−' : '±') + Math.abs(diff) + '</td>'; }
+      else r += '<td></td>';
+    }
+    return r + '</tr>';
+  };
+  h += line('授業日数', summary.days, null, 'days');
+  sumRows().forEach(x => { h += line(x.label, x.c, x.std, x.cls); });
+  h += line('合計', summary.total, stdTotal(), 'sum');
+  return h;
+}
+
+function monthTableHtml() {
+  let h = '<tr><th>教科</th>' + MONTHS.map(m => '<th>' + m + '月</th>').join('') + '<th>計</th></tr>';
+  const line = (label, c, cls) => '<tr class="' + cls + '"><td class="nm">' + esc(label) + '</td>' + c.m.map(x => num(x)).join('') + num(c.y, 'year') + '</tr>';
+  h += line('授業日数', summary.days, 'days');
+  sumRows().forEach(x => { h += line(x.label, x.c, x.cls); });
+  h += line('合計', summary.total, 'sum');
+  return h;
+}
+
+function renderSum() {
+  const s = summary;
+  $('sumTitle').textContent = s.year + '年度の集計';
+  $('sumInfo').textContent = '入力した授業日 ' + s.entered + '日 ／ まだ入力していない授業日 ' + s.later + '日';
+  $('termTbl').innerHTML = termTableHtml(true);
+  $('monthTbl').innerHTML = monthTableHtml();
+
+  const w = $('sumWarn');
+  if (s.missing.length) {
+    w.hidden = false;
+    w.innerHTML = '⚠️ 今日までで、まだ入力していない授業日が <b>' + s.missing.length + '日</b> あります（見込みには基本時間割で数えています）。日付をおすと、その週を開きます。<br>' +
+      s.missing.slice(0, 30).map(d => '<button data-d="' + d + '">' + md(d) + '</button>').join('') + (s.missing.length > 30 ? ' ほか' : '');
+    w.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { monday = mondayOf(b.dataset.d); switchTab('week'); }));
+  } else w.hidden = true;
+
+  const g = gradeOf();
+  $('termHint').innerHTML = (g
+    ? '標準時数は「教科」シートの' + g + '年の数です。充足率＝入力ずみの年間時数÷標準時数。'
+    : 'この学級は学年が決まっていないので、標準時数とのくらべは出していません。') +
+    '<br>「年度末の見込み」は、入力ずみの時数に、まだ入力していない授業日（祝日・学期の外をのぞく）を基本時間割で数えてたしたものです。' +
+    (g ? '「見込みの過不足」が赤いマイナスの教科は、このままだと標準時数にとどきません。' : '') +
+    '<br>書写・保健は、国語・体育の中にもふくめて数えています（内数）。先の週まで入力してあれば、その分も入力ずみに入ります。';
+}
+
+function printSummary() {
+  const c = classInfo();
+  let h = '<div class="pr-title"><h3>' + esc(currentClass) + '　' + summary.year + '年度 授業時数の集計</h3><span>' +
+    esc(INIT.settings.school) + (c.teacher ? '　担任：' + esc(c.teacher) : '') + '　' + md(ymd(new Date())) + ' 現在</span></div>';
+  h += '<h4>学期ごと・年間</h4><table class="stbl">' + termTableHtml(false) + '</table>';
+  h += '<h4 class="pb">月ごと（' + esc(currentClass) + '　' + summary.year + '年度）</h4><table class="stbl">' + monthTableHtml() + '</table>';
+  h += '<div class="pr-note">入力した授業日 ' + summary.entered + '日。見込みは、まだ入力していない授業日 ' + summary.later + '日を基本時間割で数えたもの。書写・保健は国語・体育の内数。</div>';
+  $('printArea').innerHTML = h;
+  window.print();
 }
 
 /* ───────── 保存 ───────── */

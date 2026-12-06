@@ -339,23 +339,27 @@ function nowHM_() {
   return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H:mm');
 }
 
-/** 月曜日 monday から5日分の祝日 { '2027-04-29': '昭和の日' } （とれないときは空） */
-function holidays_(monday) {
+/** from 以上 to 未満の祝日 { '2027-04-29': '昭和の日' } （とれないときは空）。日付は 'yyyy-MM-dd' */
+function holidaysBetween_(from, to) {
   const out = {};
   try {
     const cal = CalendarApp.getCalendarById(HOLIDAY_CAL);
     if (!cal) return out;
-    const p = monday.split('-').map(Number);
-    const start = new Date(p[0], p[1] - 1, p[2]);
-    const end = new Date(p[0], p[1] - 1, p[2] + 5);
+    const a = from.split('-').map(Number);
+    const b = to.split('-').map(Number);
     const tz = Session.getScriptTimeZone();
-    cal.getEvents(start, end).forEach(e => {
+    cal.getEvents(new Date(a[0], a[1] - 1, a[2]), new Date(b[0], b[1] - 1, b[2])).forEach(e => {
       out[Utilities.formatDate(e.getAllDayStartDate(), tz, 'yyyy-MM-dd')] = e.getTitle();
     });
   } catch (err) {
-    // カレンダーが使えなくても、入力はできるようにする
+    // カレンダーが使えなくても、入力や集計はできるようにする
   }
   return out;
+}
+
+/** 月曜日 monday から5日分の祝日 */
+function holidays_(monday) {
+  return holidaysBetween_(monday, addDays_(monday, 5));
 }
 
 /** 1学級の1週間分（月〜金）の記録を返す。まだ記録がない日は null */
@@ -421,4 +425,30 @@ function saveWeek(className, monday, days) {
   } finally {
     lock.releaseLock();
   }
+}
+
+
+/* ───────── 集計 ───────── */
+
+/**
+ * 1学級の1年度分の記録をまとめて返す（数えるのは入力画面の側で行う）。
+ * records: [{ date, off, subjects }]、holidays: 年度中の祝日
+ */
+function getSummary(className) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = ss.getSpreadsheetTimeZone();
+  const st = readSettings_(ss);
+  const now = new Date();
+  const y = Number(st.year) || (now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1);
+  const from = y + '-04-01';
+  const to = (y + 1) + '-04-01';
+  const records = [];
+  ss.getSheetByName(SHEET.RECORD).getDataRange().getValues().slice(1).forEach(r => {
+    if (String(r[R.CLASS]) !== className) return;
+    const d = cellDate_(r[R.DATE], tz);
+    if (d < from || d >= to) return;
+    const day = rowToDay_(r);
+    records.push({ date: d, off: day.off, subjects: day.subjects });
+  });
+  return { year: y, records: records, holidays: holidaysBetween_(from, to) };
 }
