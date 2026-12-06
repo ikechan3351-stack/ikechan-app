@@ -15,6 +15,7 @@ const SHEET = {
   SUBJECT: '教科',
   BASE: '基本時間割',
   RECORD: '記録',
+  PLAN: '行事予定',
 };
 const DAYS = ['月', '火', '水', '木', '金'];
 const MAX_PERIOD = 7; // 1日の校時の上限
@@ -78,6 +79,7 @@ function setupSheets() {
     sh.appendRow(['学級', '曜日'].concat(periodHeaders_()));
     styleHeader_(sh, 2 + MAX_PERIOD);
   });
+  make(SHEET.PLAN, buildPlanSheet_);
   make(SHEET.RECORD, sh => {
     sh.getRange('A:A').setNumberFormat('@'); // 日付は文字として保存する（時差でずれないように）
     sh.getRange(1, 1, 1, RECORD_WIDTH).setValues([recordHeader_()]);
@@ -91,7 +93,7 @@ function setupSheets() {
   let msg = '';
   if (made.length) msg += '作ったシート：' + made.join('、') + '\n';
   if (skipped.length) msg += 'すでにあったので、そのままにしたシート：' + skipped.join('、') + '\n';
-  msg += '\n「設定」「学級」「教科」を学校に合わせて書きかえてください。';
+  msg += '\n「設定」「学級」「教科」を学校に合わせて書きかえてください。「行事予定」には、行事ごとの学年別の時数を書きます（説明書を見てください）。';
   SpreadsheetApp.getUi().alert(msg);
 }
 
@@ -153,6 +155,46 @@ function buildClassSheet_(sh) {
   styleHeader_(sh, 4);
   sh.setColumnWidth(2, 140);
   sh.setColumnWidth(4, 320);
+}
+
+/**
+ * 行事予定：授業時間を使う行事と、学年ごとの予定時数。
+ * 集計で、時間割に「行事」と入れたコマの数とくらべる。
+ */
+function buildPlanSheet_(sh) {
+  const head = ['日付', '行事名', '1年', '2年', '3年', '4年', '5年', '6年', 'メモ'];
+  sh.getRange(1, 1, 1, head.length).setValues([head]);
+  styleHeader_(sh, head.length);
+  sh.getRange('A:A').setNumberFormat('yyyy/m/d');
+  sh.setColumnWidth(1, 110);
+  sh.setColumnWidth(2, 200);
+  sh.setColumnWidth(9, 260);
+  sh.getRange(2, 11, 4, 1).setValues([
+    ['← 授業時間を使う行事を1行ずつ書きます'],
+    ['1年〜6年の列：その行事に使う授業時数（何校時分か）。参加しない学年は空らん'],
+    ['土日・長期休業中の行事や、放課後の行事は書きません'],
+    ['学校の行事予定表から、ジェミニに下書きを作ってもらうこともできます（説明書を見てください）'],
+  ]).setFontColor('#607d8b');
+}
+
+/** "2027/4/7" や "2027-04-07" を "2027-04-07" にそろえる（読めなければ空） */
+function normDate_(t) {
+  const m = String(t).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).match(/^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})/);
+  return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : '';
+}
+
+/** 年度（from 以上 to 未満）の行事予定 [{ date, name, hours:[1年..6年] }] */
+function readPlan_(ss, from, to) {
+  const sh = ss.getSheetByName(SHEET.PLAN);
+  if (!sh) return [];
+  const tz = ss.getSpreadsheetTimeZone();
+  const toNum = x => {
+    const n = Number(String(x).replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)));
+    return x === '' || x == null || isNaN(n) ? 0 : n;
+  };
+  return sh.getDataRange().getValues().slice(1)
+    .map(r => ({ date: normDate_(cellDate_(r[0], tz)), name: String(r[1]).trim(), hours: r.slice(2, 8).map(toNum) }))
+    .filter(p => p.name && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.date >= from && p.date < to);
 }
 
 /**
@@ -451,7 +493,7 @@ function saveWeek(className, monday, days) {
  */
 function getSummary(className) {
   const all = summaryData_(className);
-  return { year: all.year, records: all.records[className] || [], holidays: all.holidays };
+  return { year: all.year, records: all.records[className] || [], holidays: all.holidays, plan: all.plan };
 }
 
 /** 全学級の1年度分の記録と基本時間割（全学級の集計用） */
@@ -487,5 +529,5 @@ function summaryData_(className) {
     const day = rowToDay_(r);
     (records[c] = records[c] || []).push({ date: d, off: day.off, subjects: day.subjects });
   });
-  return { year: y, records: records, holidays: holidaysBetween_(from, to) };
+  return { year: y, records: records, holidays: holidaysBetween_(from, to), plan: readPlan_(ss, from, to) };
 }

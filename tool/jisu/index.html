@@ -135,6 +135,13 @@
   .bar i.full { background: #43a047; }
 
   /* 集計（全学級） */
+  table.ev { width: auto; min-width: 420px; }
+  .stbl td.ok { color: #2e7d32; font-weight: bold; text-align: center; }
+  .stbl td.ng { color: #c62828; font-weight: bold; text-align: center; }
+  details.evlist { margin-top: 10px; font-size: 0.88rem; }
+  details.evlist summary { cursor: pointer; color: #23527d; }
+  details.evlist table { margin-top: 6px; }
+  details.evlist tr.future td { color: #90a4ae; }
   table.tot th { white-space: normal; font-size: 0.75rem; padding: 3px 2px; }
   table.tot td { text-align: center; padding: 3px 4px; }
   table.tot td small { color: #78909c; font-size: 0.72rem; }
@@ -271,6 +278,10 @@
       <h2>学期ごと・年間</h2>
       <div class="scroll"><table class="stbl" id="termTbl"></table></div>
       <p class="hint" id="termHint"></p>
+    </div>
+    <div class="card">
+      <h2>行事の時数（行事予定とのくらべ）</h2>
+      <div id="evBox"></div>
     </div>
     <div class="card">
       <h2>月ごと</h2>
@@ -458,7 +469,7 @@ const DEMO = {
       if (r.records.length) records[c.name] = r.records;
       bases[c.name] = DEMO.getBase(c.name);
     });
-    return { year, records, holidays, bases };
+    return { year, records, holidays, bases, plan: demoPlan(year) };
   },
   getSummary(className) {
     const y = DEMO.getInitData().settings.year;
@@ -468,9 +479,21 @@ const DEMO = {
       .map(d => ({ date: d, off: !!mine[d].off, subjects: mine[d].subjects || [] }));
     const holidays = {};
     Object.keys(DEMO_HOLIDAYS).forEach(d => { if (d >= from && d < to) holidays[d] = DEMO_HOLIDAYS[d]; });
-    return { year: y, records, holidays };
+    return { year: y, records, holidays, plan: demoPlan(y) };
   },
 };
+/* おためし用の行事予定（本物は「行事予定」シートから読む） */
+function demoPlan(y) {
+  const z = (m, d) => (m <= 3 ? y + 1 : y) + '-' + pad(m) + '-' + pad(d);
+  return [
+    [4, 6, '始業式', [0, 1, 1, 1, 1, 1]], [4, 7, '入学式', [1, 0, 0, 0, 0, 1]], [4, 21, '1年生を迎える会', [1, 1, 1, 1, 1, 1]],
+    [5, 20, '運動会総練習', [2, 2, 2, 2, 2, 2]], [5, 22, '運動会', [4, 4, 4, 4, 4, 4]], [6, 5, '交通安全教室', [1, 1, 0, 0, 0, 0]],
+    [7, 17, '終業式・大掃除', [1, 1, 1, 1, 1, 1]], [9, 1, '始業式・大掃除', [1, 1, 1, 1, 1, 1]], [10, 14, '遠足', [2, 2, 2, 2, 2, 2]],
+    [11, 11, '音楽会', [0, 0, 4, 4, 0, 0]], [12, 3, '避難訓練（火災）', [1, 1, 1, 1, 1, 1]], [12, 23, '終業式・大掃除', [1, 1, 1, 1, 1, 1]],
+    [1, 8, '始業式・大掃除', [1, 1, 1, 1, 1, 1]], [2, 26, '6年生を送る会', [2, 2, 2, 2, 2, 2]], [3, 18, '卒業式', [0, 0, 0, 0, 3, 3]],
+    [3, 24, '修了式・大掃除', [1, 1, 1, 1, 1, 0]],
+  ].map(r => ({ date: z(r[0], r[1]), name: r[2], hours: r[3] }));
+}
 function nowHM() { const t = new Date(); return t.getHours() + ':' + pad(t.getMinutes()); }
 
 /* ───────── 画面の状態 ───────── */
@@ -590,7 +613,7 @@ async function loadClass(name) {
   try {
     base = await api('getBase', name);
     if (tab === 'week') week = makeWeek(await api('getWeek', name, monday));
-    if (tab === 'sum') summary = countYear(await api('getSummary', name), base);
+    if (tab === 'sum') summary = countYear(await api('getSummary', name), base, gradeOf());
     if (tab === 'tot') totAll = await api('getSummaryAll');
     if (tab === 'all') allWeek = await api('getWeekAll', monday);
   } catch (e) { showError(e); return; }
@@ -869,7 +892,9 @@ const fmt1 = x => String(Math.round(x * 10) / 10);
  *  見込み　：入力ずみ ＋ まだ入力していない授業日を基本時間割で数えたもの
  *  書写・保健のような内数の教科は、親の教科（国語・体育）にもたして数える。
  */
-function countYear(res, base) {
+const EVENT = '行事'; // 行事予定とくらべる教科の名前
+
+function countYear(res, base, grade) {
   const S = INIT.settings;
   const today = ymd(new Date());
   const recs = {};
@@ -879,7 +904,7 @@ function countYear(res, base) {
   const total = box();
   const days = box();       // 授業日の数
   const missing = [];       // 今日までで、まだ入力していない授業日
-  let entered = 0, later = 0;
+  let entered = 0, later = 0, evToday = 0;
 
   const add = (name, mi, ti, forecast) => {
     const targets = [total, cnt[name] || (cnt[name] = box())];
@@ -902,6 +927,7 @@ function countYear(res, base) {
       days.m[mi]++; days.y++; if (ti >= 0) days.t[ti]++;
       entered++;
       r.subjects.forEach(n => { if (n) add(n, mi, ti, false); });
+      if (date <= today) evToday += r.subjects.filter(n => n === EVENT).length;
       continue;
     }
     if (d > 4 || ti < 0 || res.holidays[date] !== undefined) continue; // 土日・学期の外・祝日
@@ -910,7 +936,18 @@ function countYear(res, base) {
     days.f++;
     for (let p = 0; p < S.periods[d]; p++) { const n = base[DAYS[d]][p]; if (n) add(n, mi, ti, true); }
   }
-  return { year: res.year, cnt, total, days, missing, entered, later };
+  // 行事予定（その学年の分）
+  const plan = { t: [0, 0, 0], y: 0, today: 0, list: [], any: !!(res.plan && res.plan.length) };
+  if (grade) (res.plan || []).forEach(p => {
+    const h = p.hours[grade - 1];
+    if (!h) return;
+    const ti = S.terms.findIndex(t => t.start && t.end && p.date >= t.start && p.date <= t.end);
+    plan.y += h; if (ti >= 0) plan.t[ti] += h;
+    if (p.date <= today) plan.today += h;
+    plan.list.push({ date: p.date, name: p.name, h, done: p.date <= today });
+  });
+  plan.list.sort((a, b) => a.date < b.date ? -1 : 1);
+  return { year: res.year, cnt, total, days, missing, entered, later, ev: { plan, today: evToday } };
 }
 
 /** 表に出す行：教科シートの順（標準時数があるか、数があるもの）＋ 教科シートにない名前 */
@@ -978,6 +1015,7 @@ function renderSum() {
   $('sumTitle').textContent = s.year + '年度の集計';
   $('sumInfo').textContent = '入力した授業日 ' + s.entered + '日 ／ まだ入力していない授業日 ' + s.later + '日';
   $('termTbl').innerHTML = termTableHtml(true);
+  $('evBox').innerHTML = evHtml(true);
   $('monthTbl').innerHTML = monthTableHtml();
 
   const w = $('sumWarn');
@@ -997,12 +1035,39 @@ function renderSum() {
     '<br>書写・保健は、国語・体育の中にもふくめて数えています（内数）。先の週まで入力してあれば、その分も入力ずみに入ります。';
 }
 
+/** 行事予定とのくらべの表 */
+function evHtml(withList) {
+  const ev = summary.ev, c = summary.cnt[EVENT] || { t: [0, 0, 0], y: 0 };
+  if (!gradeOf()) return '<p class="hint">学年が決まっていない学級は、行事予定とくらべません。</p>';
+  if (!ev.plan.any) return '<p class="hint">「行事予定」シートに、まだ行事が書かれていません。書き方は説明書の「9. 行事予定を作って、くらべる」を見てください。</p>';
+  const row = (label, plan, act, cls) => {
+    const d = Math.round((act - plan) * 10) / 10;
+    const judge = !plan && !act ? '<td></td>' : d === 0 ? '<td class="ok">〇</td>' : '<td class="ng">×</td>';
+    return '<tr class="' + (cls || '') + '"><td class="nm">' + label + '</td><td>' + fmt1(plan) + '</td><td>' + act + '</td><td class="' +
+      (d < 0 ? 'minus' : d > 0 ? 'plus' : 'zero') + '">' + (d > 0 ? '+' : d < 0 ? '−' : '±') + fmt1(Math.abs(d)) + '</td>' + judge + '</tr>';
+  };
+  let h = '<table class="stbl ev"><tr><th></th><th>行事予定の時数</th><th>実際（時間割の「' + EVENT + '」）</th><th>差</th><th>判定</th></tr>';
+  [0, 1, 2].forEach(i => { h += row((i + 1) + '学期', ev.plan.t[i], c.t[i]); });
+  h += row('年間', ev.plan.y, c.y, 'sum');
+  h += row('今日まで', ev.plan.today, ev.today, 'days');
+  h += '</table>';
+  if (withList && ev.plan.list.length) {
+    h += '<details class="evlist"><summary>この学年の行事予定（' + ev.plan.list.length + '件）を見る</summary><table class="stbl ev"><tr><th>日付</th><th>行事名</th><th>時数</th></tr>' +
+      ev.plan.list.map(p => '<tr class="' + (p.done ? '' : 'future') + '"><td>' + md(p.date) + '</td><td class="nm">' + esc(p.name) + '</td><td>' + fmt1(p.h) + '</td></tr>').join('') +
+      '</table></details>';
+  }
+  if (withList) h += '<p class="hint">「実際」は、時間割で「' + EVENT + '」をえらんだコマの数です。〇は予定と同じ、×は予定とちがう（差の分だけ多い・少ない）ことをしめします。' +
+    '先の週まで入力してあれば、学期・年間の「実際」にふくまれます。「今日まで」は、今日までの予定と実際をくらべます。</p>';
+  return h;
+}
+
 function printSummary() {
   const c = classInfo();
   let h = '<div class="pr-title"><h3>' + esc(currentClass) + '　' + summary.year + '年度 授業時数の集計</h3><span>' +
     esc(INIT.settings.school) + (c.teacher ? '　担任：' + esc(c.teacher) : '') + '　' + md(ymd(new Date())) + ' 現在</span></div>';
   h += '<h4>学期ごと・年間</h4><table class="stbl">' + termTableHtml(false) + '</table>';
   h += '<h4 class="pb">月ごと（' + esc(currentClass) + '　' + summary.year + '年度）</h4><table class="stbl">' + monthTableHtml() + '</table>';
+  h += '<h4>行事の時数（行事予定とのくらべ）</h4>' + evHtml(false);
   h += '<div class="pr-note">入力した授業日 ' + summary.entered + '日。見込みは、まだ入力していない授業日 ' + summary.later + '日を基本時間割で数えたもの。書写・保健は国語・体育の内数。</div>';
   $('printArea').innerHTML = h;
   window.print();
@@ -1012,13 +1077,13 @@ function printSummary() {
 
 /** 列にする教科：どれかの学年に標準時数があるか、どこかの学級で数があるもの */
 function totColumns(results) {
-  return INIT.subjects.filter(s => s.standard.some(x => x) || results.some(r => { const c = r.sum.cnt[s.name]; return c && (c.y || c.f); }));
+  return INIT.subjects.filter(s => s.standard.some(x => x) || (s.name === EVENT && (totAll.plan || []).length) || results.some(r => { const c = r.sum.cnt[s.name]; return c && (c.y || c.f); }));
 }
 
 function totTableHtml() {
   const mode = $('totMode').value;
   const results = INIT.classes.map(c => ({
-    c, sum: countYear({ year: totAll.year, records: totAll.records[c.name] || [], holidays: totAll.holidays }, totAll.bases[c.name]),
+    c, sum: countYear({ year: totAll.year, records: totAll.records[c.name] || [], holidays: totAll.holidays, plan: totAll.plan }, totAll.bases[c.name], c.grade >= 1 && c.grade <= 6 ? c.grade : null),
   }));
   const cols = totColumns(results);
   const cell = (b, std) => {
@@ -1036,11 +1101,22 @@ function totTableHtml() {
     const g = c.grade >= 1 && c.grade <= 6 ? c.grade : null;
     const daysCell = mode[0] === 't' ? sum.days.t[+mode[1]] : mode === 'gap' ? sum.days.y + sum.days.f : sum.days.y;
     h += '<tr><td class="nm">' + esc(c.name) + '</td><td>' + daysCell + '</td>' +
-      cols.map(s => cell(sum.cnt[s.name], g ? s.standard[g - 1] : null)).join('') +
+      cols.map(s => s.name === EVENT && sum.ev.plan.y ? evCell(sum, mode) : cell(sum.cnt[s.name], g ? s.standard[g - 1] : null)).join('') +
       cell(sum.total, g ? stdTotal(g) : null) +
       '<td class="' + (sum.missing.length ? 'miss' : 'zero') + '">' + sum.missing.length + '</td></tr>';
   });
   return h;
+}
+
+/** 全学級の集計の「行事」のマス：行事予定とくらべる */
+function evCell(sum, mode) {
+  const b = sum.cnt[EVENT] || { t: [0, 0, 0], y: 0, f: 0 };
+  const p = sum.ev.plan;
+  if (mode === 'year') return '<td>' + b.y + '<small>/' + fmt1(p.y) + '</small></td>';
+  if (mode[0] === 't') { const i = +mode[1]; return '<td>' + b.t[i] + (p.t[i] ? '<small>/' + fmt1(p.t[i]) + '</small>' : '') + '</td>'; }
+  if (mode === 'rate') return '<td>' + fmt1(b.y / p.y * 100) + '%</td>';
+  const d = Math.round((sum.ev.today - p.today) * 10) / 10; // 行事は、先の予定が基本時間割に入らないので「今日まで」でくらべる
+  return '<td class="' + (d < 0 ? 'minus' : d > 0 ? 'plus' : '') + '">' + (d > 0 ? '+' : d < 0 ? '−' : '±') + fmt1(Math.abs(d)) + '</td>';
 }
 
 const TOT_LABEL = {
@@ -1056,7 +1132,7 @@ function renderTot() {
     gap: '入力ずみの時数に、まだ入力していない授業日を各学級の基本時間割で数えてたした「年度末の見込み」と、標準時数の差です。赤いマイナスは、このままでは標準時数にとどかない教科です。標準時数のない教科は、見込みの時数を小さく出しています。',
     rate: '入力ずみの年間時数を標準時数でわったものです。年度のとちゅうでは100%より小さくなります。',
   }[mode] || '入力した時間割のコマ数です。授業日数もその学期の分です。';
-  $('totHint').innerHTML += '<br>（ ）の教科は内数で、国語・体育の数にもふくまれています。「未入力の授業日」は、今日までで入力していない授業日の数です。学年が空らんの学級は、標準時数とくらべません。';
+  $('totHint').innerHTML += '<br>「' + EVENT + '」の列は、「行事予定」シートの予定時数とくらべています（小さな数が予定。「見込みの過不足」では、今日までの予定と実際の差）。（ ）の教科は内数で、国語・体育の数にもふくまれています。「未入力の授業日」は、今日までで入力していない授業日の数です。学年が空らんの学級は、標準時数とくらべません。';
 }
 
 function printTot() {
