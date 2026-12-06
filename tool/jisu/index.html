@@ -134,6 +134,15 @@
   .bar i { display: block; height: 100%; background: #42a5f5; }
   .bar i.full { background: #43a047; }
 
+  /* 集計（全学級） */
+  table.tot th { white-space: normal; font-size: 0.75rem; padding: 3px 2px; }
+  table.tot td { text-align: center; padding: 3px 4px; }
+  table.tot td small { color: #78909c; font-size: 0.72rem; }
+  table.tot td.miss { color: #c62828; font-weight: bold; }
+  #printArea table.tot { font-size: 7.5pt; }
+  #printArea table.tot th { font-size: 6.5pt; }
+  #printArea table.tot td small { font-size: 6pt; }
+
   /* 週案一覧（全学級） */
   .allstat { font-size: 0.92rem; color: #1a3f60; line-height: 1.7; }
   .allstat .need { color: #c62828; }
@@ -212,6 +221,7 @@
     <button class="tab" data-tab="base">基本時間割</button>
     <button class="tab" data-tab="sum">集計</button>
     <button class="tab" data-tab="all">週案一覧（全学級）</button>
+    <button class="tab" data-tab="tot">集計（全学級）</button>
   </div>
 
   <!-- 毎日の時間割（週案） -->
@@ -287,6 +297,28 @@
       <div class="scroll"><div class="allgrid" id="allGrid"></div></div>
       <p class="hint">全学級の時間割を見るだけの画面です。直すときは、上で学級をえらんで「毎日の時間割（週案）」から直してください。
         ななめのしまもようは、まだ入力されていない日です。</p>
+    </div>
+  </div>
+
+  <!-- 集計（全学級） -->
+  <div id="totView" hidden>
+    <div class="card weeknav">
+      <span class="label" id="totTitle">全学級の集計</span>
+      <label for="totMode" class="teacher">出すもの</label>
+      <select id="totMode">
+        <option value="year">年間（入力ずみ）／標準時数</option>
+        <option value="gap">年度末の見込みの過不足</option>
+        <option value="rate">充足率（入力ずみ÷標準時数）</option>
+        <option value="t0">1学期</option>
+        <option value="t1">2学期</option>
+        <option value="t2">3学期</option>
+      </select>
+      <span class="spacer"></span>
+      <button class="btn main" id="printTot">🖨 全学級の集計を印刷</button>
+    </div>
+    <div class="card">
+      <div class="scroll"><table class="stbl tot" id="totTbl"></table></div>
+      <p class="hint" id="totHint"></p>
     </div>
   </div>
 
@@ -416,6 +448,18 @@ const DEMO = {
     dates.forEach(d => { if (DEMO_HOLIDAYS[d]) holidays[d] = DEMO_HOLIDAYS[d]; });
     return { dates, records, holidays };
   },
+  getSummaryAll() {
+    const ini = DEMO.getInitData();
+    const records = {}, bases = {};
+    let year = 0, holidays = {};
+    ini.classes.forEach(c => {
+      const r = DEMO.getSummary(c.name);
+      year = r.year; holidays = r.holidays;
+      if (r.records.length) records[c.name] = r.records;
+      bases[c.name] = DEMO.getBase(c.name);
+    });
+    return { year, records, holidays, bases };
+  },
   getSummary(className) {
     const y = DEMO.getInitData().settings.year;
     const from = y + '-04-01', to = (y + 1) + '-04-01';
@@ -434,6 +478,7 @@ let INIT = null;       // 設定・学級・教科
 let tab = 'week';      // 'week'・'base'・'sum'
 let summary = null;    // 集計の結果
 let allWeek = null;    // 週案一覧（全学級）
+let totAll = null;     // 全学級の集計のもとになる記録
 let base = null;       // 基本時間割 { 月:[...], ... }
 let week = null;       // 週の記録 { monday, days:[{date, off, event, subjects, memos, mid, home, bring, homework, holiday, outside}] }
 let monday = mondayOf(ymd(new Date()));
@@ -508,6 +553,8 @@ async function start() {
   $('thisAll').addEventListener('click', () => goWeek(mondayOf(ymd(new Date()))));
   $('allPick').addEventListener('change', e => { if (e.target.value) goWeek(mondayOf(e.target.value)); });
   $('printAll').addEventListener('click', printAll);
+  $('totMode').addEventListener('change', renderTot);
+  $('printTot').addEventListener('click', printTot);
 
   buildPalette();
   $('saveBtn').addEventListener('click', save);
@@ -537,12 +584,14 @@ async function loadClass(name) {
   $('baseView').hidden = tab !== 'base';
   $('sumView').hidden = tab !== 'sum';
   $('allView').hidden = tab !== 'all';
-  $('dock').hidden = tab === 'sum' || tab === 'all';
+  $('totView').hidden = tab !== 'tot';
+  $('dock').hidden = tab === 'sum' || tab === 'all' || tab === 'tot';
   $('status').textContent = '読みこみ中…'; $('status').className = 'status';
   try {
     base = await api('getBase', name);
     if (tab === 'week') week = makeWeek(await api('getWeek', name, monday));
-    if (tab === 'sum') summary = countYear(await api('getSummary', name));
+    if (tab === 'sum') summary = countYear(await api('getSummary', name), base);
+    if (tab === 'tot') totAll = await api('getSummaryAll');
     if (tab === 'all') allWeek = await api('getWeekAll', monday);
   } catch (e) { showError(e); return; }
   setDirty(false);
@@ -555,6 +604,7 @@ function render() {
   if (tab === 'week') renderWeek();
   else if (tab === 'sum') renderSum();
   else if (tab === 'all') renderAll();
+  else if (tab === 'tot') renderTot();
   else { renderGrid(); renderSummary(); }
 }
 
@@ -819,7 +869,7 @@ const fmt1 = x => String(Math.round(x * 10) / 10);
  *  見込み　：入力ずみ ＋ まだ入力していない授業日を基本時間割で数えたもの
  *  書写・保健のような内数の教科は、親の教科（国語・体育）にもたして数える。
  */
-function countYear(res) {
+function countYear(res, base) {
   const S = INIT.settings;
   const today = ymd(new Date());
   const recs = {};
@@ -879,8 +929,7 @@ function sumRows() {
   return rows;
 }
 
-function stdTotal() {
-  const g = gradeOf();
+function stdTotal(g = gradeOf()) {
   if (!g) return null;
   return INIT.subjects.filter(s => !s.parent).reduce((a, s) => a + (s.standard[g - 1] || 0), 0) || null;
 }
@@ -955,6 +1004,66 @@ function printSummary() {
   h += '<h4>学期ごと・年間</h4><table class="stbl">' + termTableHtml(false) + '</table>';
   h += '<h4 class="pb">月ごと（' + esc(currentClass) + '　' + summary.year + '年度）</h4><table class="stbl">' + monthTableHtml() + '</table>';
   h += '<div class="pr-note">入力した授業日 ' + summary.entered + '日。見込みは、まだ入力していない授業日 ' + summary.later + '日を基本時間割で数えたもの。書写・保健は国語・体育の内数。</div>';
+  $('printArea').innerHTML = h;
+  window.print();
+}
+
+/* ───────── 集計（全学級） ───────── */
+
+/** 列にする教科：どれかの学年に標準時数があるか、どこかの学級で数があるもの */
+function totColumns(results) {
+  return INIT.subjects.filter(s => s.standard.some(x => x) || results.some(r => { const c = r.sum.cnt[s.name]; return c && (c.y || c.f); }));
+}
+
+function totTableHtml() {
+  const mode = $('totMode').value;
+  const results = INIT.classes.map(c => ({
+    c, sum: countYear({ year: totAll.year, records: totAll.records[c.name] || [], holidays: totAll.holidays }, totAll.bases[c.name]),
+  }));
+  const cols = totColumns(results);
+  const cell = (b, std) => {
+    if (!b) b = { t: [0, 0, 0], y: 0, f: 0 };
+    if (mode === 'year') return b.y || std ? '<td>' + b.y + (std ? '<small>/' + std + '</small>' : '') + '</td>' : '<td></td>';
+    if (mode[0] === 't') { const x = b.t[+mode[1]]; return '<td class="' + (x ? '' : 'zero') + '">' + (x || (std ? 0 : '')) + '</td>'; }
+    if (!std) return '<td>' + (mode === 'gap' && (b.y + b.f) ? '<small>' + (b.y + b.f) + '</small>' : '') + '</td>';
+    if (mode === 'rate') return '<td>' + fmt1(b.y / std * 100) + '%</td>';
+    const d = b.y + b.f - std;
+    return '<td class="' + (d < 0 ? 'minus' : 'plus') + '">' + (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d) + '</td>';
+  };
+  let h = '<tr><th>学級</th><th>授業日数</th>' + cols.map(s => '<th>' + (s.parent ? '（' + esc(s.name) + '）' : esc(s.name)) + '</th>').join('') +
+    '<th>合計</th><th>未入力の<br>授業日</th></tr>';
+  results.forEach(({ c, sum }) => {
+    const g = c.grade >= 1 && c.grade <= 6 ? c.grade : null;
+    const daysCell = mode[0] === 't' ? sum.days.t[+mode[1]] : mode === 'gap' ? sum.days.y + sum.days.f : sum.days.y;
+    h += '<tr><td class="nm">' + esc(c.name) + '</td><td>' + daysCell + '</td>' +
+      cols.map(s => cell(sum.cnt[s.name], g ? s.standard[g - 1] : null)).join('') +
+      cell(sum.total, g ? stdTotal(g) : null) +
+      '<td class="' + (sum.missing.length ? 'miss' : 'zero') + '">' + sum.missing.length + '</td></tr>';
+  });
+  return h;
+}
+
+const TOT_LABEL = {
+  year: '年間（入力ずみ）／標準時数', gap: '年度末の見込みの過不足', rate: '充足率（入力ずみ÷標準時数）', t0: '1学期', t1: '2学期', t2: '3学期',
+};
+
+function renderTot() {
+  $('totTitle').textContent = totAll.year + '年度 全学級の集計';
+  $('totTbl').innerHTML = totTableHtml();
+  const mode = $('totMode').value;
+  $('totHint').innerHTML = {
+    year: '左が入力ずみの年間時数、右の小さな数が標準時数です。',
+    gap: '入力ずみの時数に、まだ入力していない授業日を各学級の基本時間割で数えてたした「年度末の見込み」と、標準時数の差です。赤いマイナスは、このままでは標準時数にとどかない教科です。標準時数のない教科は、見込みの時数を小さく出しています。',
+    rate: '入力ずみの年間時数を標準時数でわったものです。年度のとちゅうでは100%より小さくなります。',
+  }[mode] || '入力した時間割のコマ数です。授業日数もその学期の分です。';
+  $('totHint').innerHTML += '<br>（ ）の教科は内数で、国語・体育の数にもふくまれています。「未入力の授業日」は、今日までで入力していない授業日の数です。学年が空らんの学級は、標準時数とくらべません。';
+}
+
+function printTot() {
+  let h = '<div class="pr-title"><h3>' + totAll.year + '年度 授業時数 全学級の集計（' + TOT_LABEL[$('totMode').value] + '）</h3><span>' +
+    esc(INIT.settings.school) + '　' + md(ymd(new Date())) + ' 現在</span></div>';
+  h += '<table class="stbl tot">' + totTableHtml() + '</table>';
+  h += '<div class="pr-note">（ ）の教科は内数（国語・体育にふくまれる）。見込み＝入力ずみ＋まだ入力していない授業日を基本時間割で数えたもの。</div>';
   $('printArea').innerHTML = h;
   window.print();
 }

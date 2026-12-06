@@ -450,6 +450,27 @@ function saveWeek(className, monday, days) {
  * records: [{ date, off, subjects }]、holidays: 年度中の祝日
  */
 function getSummary(className) {
+  const all = summaryData_(className);
+  return { year: all.year, records: all.records[className] || [], holidays: all.holidays };
+}
+
+/** 全学級の1年度分の記録と基本時間割（全学級の集計用） */
+function getSummaryAll() {
+  const all = summaryData_(null);
+  const bases = {};
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const empty = () => { const o = {}; DAYS.forEach(d => { o[d] = new Array(MAX_PERIOD).fill(''); }); return o; };
+  readClasses_(ss).forEach(c => { bases[c.name] = empty(); });
+  ss.getSheetByName(SHEET.BASE).getDataRange().getValues().slice(1).forEach(r => {  // 基本時間割は1回だけ読む
+    const b = bases[String(r[0])];
+    if (b && b[r[1]]) b[r[1]] = r.slice(2, 2 + MAX_PERIOD).map(x => String(x));
+  });
+  all.bases = bases;
+  return all;
+}
+
+/** 年度（4/1〜3/31）の記録を学級ごとにまとめる。className を渡すとその学級だけ */
+function summaryData_(className) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tz = ss.getSpreadsheetTimeZone();
   const st = readSettings_(ss);
@@ -457,13 +478,14 @@ function getSummary(className) {
   const y = Number(st.year) || (now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1);
   const from = y + '-04-01';
   const to = (y + 1) + '-04-01';
-  const records = [];
+  const records = {};
   ss.getSheetByName(SHEET.RECORD).getDataRange().getValues().slice(1).forEach(r => {
-    if (String(r[R.CLASS]) !== className) return;
+    const c = String(r[R.CLASS]);
+    if (className && c !== className) return;
     const d = cellDate_(r[R.DATE], tz);
     if (d < from || d >= to) return;
     const day = rowToDay_(r);
-    records.push({ date: d, off: day.off, subjects: day.subjects });
+    (records[c] = records[c] || []).push({ date: d, off: day.off, subjects: day.subjects });
   });
   return { year: y, records: records, holidays: holidaysBetween_(from, to) };
 }
