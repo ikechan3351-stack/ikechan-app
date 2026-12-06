@@ -154,6 +154,7 @@ const CLASS_SETTING_ROWS = [
   ['4年の学級数', 2, ''],
   ['5年の学級数', 2, ''],
   ['6年の学級数', 2, ''],
+  ['1学級の学年の名前', '組なし', '学級数が1の学年の名前。「組なし」なら「1年」、「組あり」なら「1年1組」にします'],
   ['特別支援学級の名前', 'なかよし1組', 'いくつかあるときは「なかよし1組、なかよし2組、くりのみ学級」のように「、」で区切ります。ないときは空らん'],
 ];
 
@@ -173,7 +174,8 @@ function classListFromSetting_(v) {
   for (let g = 1; g <= 6; g++) {
     const raw = half(v[g + '年の学級数']);
     const n = raw === '' ? 0 : Math.max(0, Math.min(20, Math.floor(Number(raw)) || 0));
-    for (let c = 1; c <= n; c++) list.push({ grade: g, name: g + '年' + c + '組' });
+    const noKumi = n === 1 && half(v['1学級の学年の名前']) !== '組あり';
+    for (let c = 1; c <= n; c++) list.push({ grade: g, name: noKumi ? g + '年' : g + '年' + c + '組' });
   }
   String(v['特別支援学級の名前'] == null ? '' : v['特別支援学級の名前'])
     .split(/[、,，\n]+/).map(x => x.trim()).filter(Boolean)
