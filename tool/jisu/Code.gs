@@ -26,7 +26,7 @@ const R = {
   DATE: 0, CLASS: 1, OFF: 2, EVENT: 3,
   SUBJ: 4,                 // 1〜7校時の教科（7列）
   MEMO: 4 + MAX_PERIOD,    // 1〜7校時のメモ（7列）
-  MID: 4 + MAX_PERIOD * 2, // 中休みの行（上の山タイムなど）
+  MID: 4 + MAX_PERIOD * 2, // 中休みの行（読書タイムなど）
   HOME: 5 + MAX_PERIOD * 2,
   BRING: 6 + MAX_PERIOD * 2,
   HW: 7 + MAX_PERIOD * 2,
@@ -48,6 +48,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('授業時数')
     .addItem('はじめの準備（シートを作る）', 'setupSheets')
+    .addItem('学級の一覧を作りなおす（設定の学級数から）', 'rebuildClasses')
     .addToUi();
 }
 
@@ -93,7 +94,7 @@ function setupSheets() {
   let msg = '';
   if (made.length) msg += '作ったシート：' + made.join('、') + '\n';
   if (skipped.length) msg += 'すでにあったので、そのままにしたシート：' + skipped.join('、') + '\n';
-  msg += '\n「設定」「学級」「教科」を学校に合わせて書きかえてください。「行事予定」には、行事ごとの学年別の時数を書きます（説明書を見てください）。';
+  msg += '\n「設定」「学級」「教科」を学校に合わせて書きかえてください。学級の数は「設定」の学級数を書きかえて、メニュー「授業時数 → 学級の一覧を作りなおす」をおすと、その数だけ作られます。「行事予定」には、行事ごとの学年別の時数を書きます（説明書を見てください）。';
   SpreadsheetApp.getUi().alert(msg);
 }
 
@@ -132,10 +133,10 @@ function buildSettingSheet_(sh) {
     ['5校時の時刻', '13:30～14:15', ''],
     ['6校時の時刻', '14:20～15:05', ''],
     ['7校時の時刻', '', ''],
-    ['中休みの行の名前', '中休み', '2校時と3校時のあいだに入る行（例：上の山タイム）。空らんにすると行が出ません'],
+    ['中休みの行の名前', '中休み', '2校時と3校時のあいだに入る行（例：読書タイム）。空らんにすると行が出ません'],
     ['ひらがな表示の学年', '1', '教科名をひらがなで印刷する学年。いくつかあるときは「1,2」のように書きます'],
     ['週案のふりかえり欄', 'あり', '「あり」にすると、週案の下に毎日のふりかえり欄を印刷します'],
-  ];
+  ].concat(CLASS_SETTING_ROWS);
   sh.getRange(1, 1, rows.length, 3).setValues(rows);
   sh.getRange(4, 2, 6, 1).setNumberFormat('yyyy/m/d');
   sh.getRange(15, 2, 8, 1).setNumberFormat('@');
@@ -145,16 +146,100 @@ function buildSettingSheet_(sh) {
   sh.setColumnWidth(3, 420);
 }
 
-function buildClassSheet_(sh) {
-  const rows = [['学年', '学級名', '担任', '説明']];
+/* 「設定」シートの、学級の数を決める行（はじめの準備・学級の一覧を作りなおす で使う） */
+const CLASS_SETTING_ROWS = [
+  ['1年の学級数', 2, '各学年の学級数（特別支援学級はふくめない）。書きかえたら、メニュー「授業時数 → 学級の一覧を作りなおす」をおします'],
+  ['2年の学級数', 2, ''],
+  ['3年の学級数', 2, ''],
+  ['4年の学級数', 2, ''],
+  ['5年の学級数', 2, ''],
+  ['6年の学級数', 2, ''],
+  ['特別支援学級の名前', 'なかよし1組', 'いくつかあるときは「なかよし1組、なかよし2組、くりのみ学級」のように「、」で区切ります。ないときは空らん'],
+];
+
+/** 「設定」シートを { 項目: 値 } にする */
+function settingMap_(ss) {
+  const v = {};
+  ss.getSheetByName(SHEET.SETTING).getDataRange().getValues().slice(1).forEach(r => {
+    if (r[0] !== '') v[String(r[0]).trim()] = r[1];
+  });
+  return v;
+}
+
+/** 設定の学級数から、学級の一覧 [{grade, name}] を作る */
+function classListFromSetting_(v) {
+  const half = x => String(x == null ? '' : x).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim();
+  const list = [];
   for (let g = 1; g <= 6; g++) {
-    for (let c = 1; c <= 2; c++) rows.push([g, g + '年' + c + '組', '', '']);
+    const raw = half(v[g + '年の学級数']);
+    const n = raw === '' ? 0 : Math.max(0, Math.min(20, Math.floor(Number(raw)) || 0));
+    for (let c = 1; c <= n; c++) list.push({ grade: g, name: g + '年' + c + '組' });
   }
-  rows.push(['', 'なかよし1組', '', '学年を空らんにすると、標準時数とのくらべは出ません']);
+  String(v['特別支援学級の名前'] == null ? '' : v['特別支援学級の名前'])
+    .split(/[、,，\n]+/).map(x => x.trim()).filter(Boolean)
+    .forEach(name => list.push({ grade: '', name: name }));
+  return list;
+}
+
+/** 学級シートを書く（担任は、同じ学級名なら前の内容を残す） */
+function writeClassSheet_(sh, list, keep) {
+  const rows = [['学年', '学級名', '担任', '説明']];
+  list.forEach(c => rows.push([c.grade, c.name, keep[c.name] || '', c.grade === '' ? '特別支援学級（学年が空らんの学級は、標準時数とのくらべは出ません）' : '']));
+  sh.clear();
   sh.getRange(1, 1, rows.length, 4).setValues(rows);
   styleHeader_(sh, 4);
   sh.setColumnWidth(2, 140);
   sh.setColumnWidth(4, 320);
+}
+
+function buildClassSheet_(sh) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const v = ss.getSheetByName(SHEET.SETTING) ? settingMap_(ss) : {};
+  const list = classListFromSetting_(Object.assign({}, ...CLASS_SETTING_ROWS.map(r => ({ [r[0]]: r[1] })), v));
+  writeClassSheet_(sh, list, {});
+}
+
+/** メニュー：「設定」の学級数と特別支援学級の名前から、「学級」シートを作りなおす */
+function rebuildClasses() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  const st = ss.getSheetByName(SHEET.SETTING);
+  if (!st) { ui.alert('「設定」シートがありません。先に「はじめの準備」をおしてください。'); return; }
+  // 前の版で作った「設定」シートには学級数の行がないので、足す
+  const v = settingMap_(ss);
+  const missing = CLASS_SETTING_ROWS.filter(r => !(r[0] in v));
+  if (missing.length) {
+    st.getRange(st.getLastRow() + 1, 1, missing.length, 3).setValues(missing);
+    ui.alert('「設定」シートの下に、学級数を書く行を足しました。学年ごとの学級数と特別支援学級の名前を書きかえてから、もう一度このメニューをおしてください。');
+    return;
+  }
+  const list = classListFromSetting_(v);
+  if (!list.length) { ui.alert('学級が1つもありません。「設定」シートの学級数を書いてください。'); return; }
+
+  const sh = ss.getSheetByName(SHEET.CLASS) || ss.insertSheet(SHEET.CLASS);
+  const keep = {};
+  const old = [];
+  if (sh.getLastRow() > 1) {
+    sh.getDataRange().getValues().slice(1).forEach(r => {
+      const n = String(r[1]).trim();
+      if (n) { keep[n] = String(r[2]).trim(); old.push(n); }
+    });
+  }
+  // 一覧から消える学級に記録があれば、知らせる（記録そのものは消さない）
+  const names = list.map(c => c.name);
+  const gone = old.filter(n => names.indexOf(n) < 0);
+  const rec = ss.getSheetByName(SHEET.RECORD);
+  const used = {};
+  if (rec && rec.getLastRow() > 1) rec.getDataRange().getValues().slice(1).forEach(r => { used[String(r[R.CLASS])] = true; });
+  const goneUsed = gone.filter(n => used[n]);
+
+  let msg = '「学級」シートを、次の ' + list.length + ' 学級で作りなおします。\n\n' + names.join('、') + '\n\n担任の名前は、同じ学級名なら残ります。';
+  if (gone.length) msg += '\n\n一覧から消える学級：' + gone.join('、');
+  if (goneUsed.length) msg += '\n※ ' + goneUsed.join('、') + ' には入力ずみの記録があります。記録は消えませんが、一覧から消えると入力画面や集計に出なくなります。';
+  msg += '\n\nよろしいですか？';
+  if (ui.alert('学級の一覧を作りなおす', msg, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  writeClassSheet_(sh, list, keep);
+  ui.alert('「学級」シートを作りなおしました（' + list.length + ' 学級）。担任の名前を書いてください。');
 }
 
 /**
