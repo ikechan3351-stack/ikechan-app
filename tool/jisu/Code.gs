@@ -378,6 +378,21 @@ function getWeek(className, monday) {
   };
 }
 
+/** 全学級の1週間分（週案一覧用）。records: { 学級名: { 日付: 記録 } } */
+function getWeekAll(monday) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = ss.getSpreadsheetTimeZone();
+  const dates = [0, 1, 2, 3, 4].map(i => addDays_(monday, i));
+  const records = {};
+  ss.getSheetByName(SHEET.RECORD).getDataRange().getValues().slice(1).forEach(r => {
+    const d = cellDate_(r[R.DATE], tz);
+    if (dates.indexOf(d) < 0) return;
+    const c = String(r[R.CLASS]);
+    (records[c] = records[c] || {})[d] = rowToDay_(r);
+  });
+  return { dates: dates, records: records, holidays: holidays_(monday) };
+}
+
 function rowToDay_(r) {
   const s = x => String(x == null ? '' : x);
   return {

@@ -134,6 +134,23 @@
   .bar i { display: block; height: 100%; background: #42a5f5; }
   .bar i.full { background: #43a047; }
 
+  /* 週案一覧（全学級） */
+  .allstat { font-size: 0.92rem; color: #1a3f60; line-height: 1.7; }
+  .allstat .need { color: #c62828; }
+  .allgrid { display: grid; grid-template-columns: repeat(var(--per, 3), minmax(0, 1fr)); gap: 10px; }
+  table.al { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 0.78rem; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .al th, .al td { border: 1px solid #c9d7e3; padding: 2px 3px; text-align: center; vertical-align: middle; line-height: 1.2; word-break: break-all; }
+  .al th { background: #e8f1f8; color: #1a3f60; font-weight: bold; }
+  .al th.dh { font-size: 0.95rem; background: #23527d; color: #fff; text-align: left; padding: 3px 6px; }
+  .al th.dh .tag { color: #ffcdd2; margin-left: 6px; }
+  .al th.rl { width: 2.6em; font-size: 0.72rem; }
+  .al th.cn { font-size: 0.7rem; }
+  .al td.s { height: 2.3em; font-weight: bold; }
+  .al td.s small { display: block; font-weight: normal; font-size: 0.66rem; color: #455a64; }
+  .al td.n { font-size: 0.68rem; color: #37474f; }
+  .al td.off { background: #eceff1; color: #78909c; }
+  .al td.none { background: repeating-linear-gradient(45deg,#fff,#fff 4px,#fff4f4 4px,#fff4f4 8px); color: #e57373; font-size: 0.66rem; }
+
   /* 印刷用（画面ではかくす） */
   #printArea { display: none; }
   @media print {
@@ -162,6 +179,16 @@
   #printArea table.stbl { font-size: 8.5pt; }
   #printArea .stbl th, #printArea .stbl td { border-color: #666; padding: 0.8mm 1.5mm; }
   #printArea .pr-note { font-size: 8pt; margin-top: 2mm; }
+  #printArea .allgrid { gap: 2.5mm; }
+  #printArea table.al { font-size: 7pt; }
+  #printArea .al th, #printArea .al td { border-color: #555; padding: 0.4mm 0.6mm; }
+  #printArea .al th.dh { font-size: 9pt; background: #ddd; color: #000; }
+  #printArea .al th.dh .tag { color: #000; }
+  #printArea .al td.s { height: 6.2mm; font-size: 6.5pt; }
+  #printArea .al th.rl { width: 6mm; font-size: 5.8pt; }
+  #printArea .al th.cn { font-size: 6pt; }
+  #printArea .al td.s small, #printArea .al td.n, #printArea .al td.none { font-size: 5.8pt; }
+  #printArea .al td.none { background: #fff; color: #999; }
 </style>
 </head>
 <body>
@@ -184,6 +211,7 @@
     <button class="tab on" data-tab="week">毎日の時間割（週案）</button>
     <button class="tab" data-tab="base">基本時間割</button>
     <button class="tab" data-tab="sum">集計</button>
+    <button class="tab" data-tab="all">週案一覧（全学級）</button>
   </div>
 
   <!-- 毎日の時間割（週案） -->
@@ -238,6 +266,27 @@
       <h2>月ごと</h2>
       <div class="scroll"><table class="stbl" id="monthTbl"></table></div>
       <p class="hint">入力した時間割のコマ数です（休みの日は数えません）。週が月をまたぐときも、1日ずつその月に数えます。</p>
+    </div>
+  </div>
+
+  <!-- 週案一覧（全学級） -->
+  <div id="allView" hidden>
+    <div class="card weeknav">
+      <button class="btn" id="prevAll">◀ 前の週</button>
+      <span class="label" id="allLabel"></span>
+      <button class="btn" id="nextAll">次の週 ▶</button>
+      <input type="date" id="allPick" title="日付をえらぶと、その週を開きます">
+      <button class="btn" id="thisAll">今週</button>
+      <span class="spacer"></span>
+      <button class="btn main" id="printAll">🖨 週案一覧を印刷</button>
+    </div>
+    <div class="card">
+      <div class="allstat" id="allStat"></div>
+    </div>
+    <div class="card">
+      <div class="scroll"><div class="allgrid" id="allGrid"></div></div>
+      <p class="hint">全学級の時間割を見るだけの画面です。直すときは、上で学級をえらんで「毎日の時間割（週案）」から直してください。
+        ななめのしまもようは、まだ入力されていない日です。</p>
     </div>
   </div>
 
@@ -358,6 +407,15 @@ const DEMO = {
     localStorage.setItem('jisu-demo-week', JSON.stringify(all));
     return { ok: true, savedAt: nowHM() };
   },
+  getWeekAll(monday) {
+    const all = demoLoad('jisu-demo-week');
+    const dates = [0, 1, 2, 3, 4].map(i => addDays(monday, i));
+    const records = {};
+    Object.keys(all).forEach(c => dates.forEach(d => { if (all[c][d]) (records[c] = records[c] || {})[d] = all[c][d]; }));
+    const holidays = {};
+    dates.forEach(d => { if (DEMO_HOLIDAYS[d]) holidays[d] = DEMO_HOLIDAYS[d]; });
+    return { dates, records, holidays };
+  },
   getSummary(className) {
     const y = DEMO.getInitData().settings.year;
     const from = y + '-04-01', to = (y + 1) + '-04-01';
@@ -375,6 +433,7 @@ function nowHM() { const t = new Date(); return t.getHours() + ':' + pad(t.getMi
 let INIT = null;       // 設定・学級・教科
 let tab = 'week';      // 'week'・'base'・'sum'
 let summary = null;    // 集計の結果
+let allWeek = null;    // 週案一覧（全学級）
 let base = null;       // 基本時間割 { 月:[...], ... }
 let week = null;       // 週の記録 { monday, days:[{date, off, event, subjects, memos, mid, home, bring, homework, holiday, outside}] }
 let monday = mondayOf(ymd(new Date()));
@@ -444,6 +503,11 @@ async function start() {
   $('fillBase').addEventListener('click', fillFromBase);
   $('printBtn').addEventListener('click', printWeek);
   $('printSum').addEventListener('click', printSummary);
+  $('prevAll').addEventListener('click', () => goWeek(addDays(monday, -7)));
+  $('nextAll').addEventListener('click', () => goWeek(addDays(monday, 7)));
+  $('thisAll').addEventListener('click', () => goWeek(mondayOf(ymd(new Date()))));
+  $('allPick').addEventListener('change', e => { if (e.target.value) goWeek(mondayOf(e.target.value)); });
+  $('printAll').addEventListener('click', printAll);
 
   buildPalette();
   $('saveBtn').addEventListener('click', save);
@@ -472,12 +536,14 @@ async function loadClass(name) {
   $('weekView').hidden = tab !== 'week';
   $('baseView').hidden = tab !== 'base';
   $('sumView').hidden = tab !== 'sum';
-  $('dock').hidden = tab === 'sum';
+  $('allView').hidden = tab !== 'all';
+  $('dock').hidden = tab === 'sum' || tab === 'all';
   $('status').textContent = '読みこみ中…'; $('status').className = 'status';
   try {
     base = await api('getBase', name);
     if (tab === 'week') week = makeWeek(await api('getWeek', name, monday));
     if (tab === 'sum') summary = countYear(await api('getSummary', name));
+    if (tab === 'all') allWeek = await api('getWeekAll', monday);
   } catch (e) { showError(e); return; }
   setDirty(false);
   $('status').textContent = '';
@@ -488,6 +554,7 @@ async function loadClass(name) {
 function render() {
   if (tab === 'week') renderWeek();
   else if (tab === 'sum') renderSum();
+  else if (tab === 'all') renderAll();
   else { renderGrid(); renderSummary(); }
 }
 
@@ -889,6 +956,94 @@ function printSummary() {
   h += '<h4 class="pb">月ごと（' + esc(currentClass) + '　' + summary.year + '年度）</h4><table class="stbl">' + monthTableHtml() + '</table>';
   h += '<div class="pr-note">入力した授業日 ' + summary.entered + '日。見込みは、まだ入力していない授業日 ' + summary.later + '日を基本時間割で数えたもの。書写・保健は国語・体育の内数。</div>';
   $('printArea').innerHTML = h;
+  window.print();
+}
+
+/* ───────── 週案一覧（全学級） ───────── */
+
+/** 1学級の1日のようす：記録があればそれ、なければ祝日・学期の外は休み、それ以外は「未入力」 */
+function allDay(cls, date) {
+  const r = (allWeek.records[cls] || {})[date];
+  if (r) return Object.assign(emptyDay(), r, { state: r.off ? 'off' : 'ok' });
+  const h = allWeek.holidays[date];
+  if (h !== undefined) return Object.assign(emptyDay(), { off: true, event: h || '祝日', state: 'off' });
+  if (!inTerm(date)) return Object.assign(emptyDay(), { off: true, event: '長期休業', state: 'off' });
+  return Object.assign(emptyDay(), { state: 'none' });
+}
+
+/** 学級に合わせた教科名（ひらがな表示の学年なら、ひらがな） */
+function nameFor(cls, n) {
+  const s = subjectOf(n);
+  return s && s.kana && INIT.settings.kanaGrades.indexOf(cls.grade) >= 0 ? s.kana : n;
+}
+
+function allGridHtml() {
+  const S = INIT.settings;
+  const cls = INIT.classes;
+  const nl = x => esc(x).replace(/\n/g, '<br>');
+  let h = '';
+  allWeek.dates.forEach((date, d) => {
+    const days = cls.map(c => allDay(c.name, date));
+    const hol = allWeek.holidays[date];
+    h += '<table class="al"><tr><th class="dh" colspan="' + (cls.length + 1) + '">' + DAYS[d] + '　' + md(date) +
+      (hol !== undefined ? '<span class="tag">' + esc(hol || '祝日') + '</span>' : (!inTerm(date) ? '<span class="tag">学期の外</span>' : '')) + '</th></tr>';
+    h += '<tr><th class="rl"></th>' + cls.map(c => '<th class="cn">' + esc(c.name) + '</th>').join('') + '</tr>';
+    const noteRow = (label, key) => '<tr><th class="rl">' + label + '</th>' + days.map(x =>
+      x.state === 'none' ? '<td class="none">' + (key === 'event' ? '未入力' : '') + '</td>'
+        : '<td class="n' + (x.off ? ' off' : '') + '">' + nl(x[key]) + '</td>').join('') + '</tr>';
+    h += noteRow('行事', 'event');
+    for (let p = 0; p < rowsCount(); p++) {
+      if (p === 2 && S.midName) h += noteRow(esc(S.midName), 'mid');
+      h += '<tr><th class="rl">' + (p + 1) + '</th>' + days.map((x, i) => {
+        if (x.state === 'none') return '<td class="none s"></td>';
+        if (x.off) return '<td class="off s">' + (p === 0 ? '休み' : '') + '</td>';
+        return '<td class="s">' + esc(nameFor(cls[i], x.subjects[p])) + (x.memos[p] ? '<small>' + esc(x.memos[p]) + '</small>' : '') + '</td>';
+      }).join('') + '</tr>';
+    }
+    h += noteRow('下校', 'home');
+    h += '</table>';
+  });
+  return h;
+}
+
+/** 列の数：学級が多いときは1段に2日分にする */
+const allPer = () => INIT.classes.length <= 9 ? 3 : 2;
+
+function renderAll() {
+  $('allLabel').textContent = md(monday) + '（月）〜 ' + md(addDays(monday, 4)) + '（金）';
+  $('allPick').value = monday;
+  const g = $('allGrid');
+  g.style.setProperty('--per', allPer());
+  g.style.minWidth = (allPer() * (INIT.classes.length * 4.2 + 3)) + 'em';
+  g.innerHTML = allGridHtml();
+
+  // 入力のようす：授業日のうち、まだ入力していない日がある学級
+  const done = [], part = [], none = [];
+  INIT.classes.forEach(c => {
+    const st = allWeek.dates.map(d => allDay(c.name, d).state);
+    const miss = st.filter(x => x === 'none').length;
+    const school = st.filter(x => x !== 'off').length;
+    if (!miss) done.push(c.name);
+    else if (miss < school) part.push(c.name);
+    else none.push(c.name);
+  });
+  let h = '✅ 入力ずみ <b>' + done.length + '</b>学級';
+  if (part.length) h += '　／　<span class="need">一部だけ <b>' + part.length + '</b>学級：' + part.map(esc).join('、') + '</span>';
+  if (none.length) h += '　／　<span class="need">まだ <b>' + none.length + '</b>学級：' + none.map(esc).join('、') + '</span>';
+  $('allStat').innerHTML = h;
+}
+
+function printAll() {
+  let h = '<div class="pr-title"><h3>週案一覧　' + md(monday) + '（月）〜 ' + md(addDays(monday, 4)) + '（金）</h3><span>' +
+    esc(INIT.settings.school) + '</span></div>';
+  h += '<div class="allgrid" id="prAll" style="--per:' + allPer() + '">' + allGridHtml() + '</div>';
+  const pa = $('printArea');
+  pa.innerHTML = h;
+  // A4横（印刷できる高さ約194mm）に入らないときは、全体を小さくして1枚におさめる
+  pa.style.cssText = 'display:block;position:absolute;left:-9999px;top:0;width:281mm';
+  const mm = pa.getBoundingClientRect().height / 96 * 25.4;
+  pa.style.cssText = '';
+  if (mm > 190) $('prAll').style.zoom = String(Math.floor(185 / mm * 100) / 100);
   window.print();
 }
 
