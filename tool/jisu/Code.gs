@@ -52,6 +52,19 @@ function onOpen() {
     .addToUi();
 }
 
+/**
+ * メニューが出ないときに、Apps Script の画面から1回だけ実行する。
+ * 「スプレッドシートを開いたら onOpen を動かす」きっかけ（トリガー）を、自分の権限でつけなおす。
+ */
+function installMenu() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'onOpen')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('onOpen').forSpreadsheet(ss).onOpen().create();
+  Logger.log('「' + ss.getName() + '」にメニューのきっかけをつけました。スプレッドシートを再読み込みしてください。');
+}
+
 /** ウェブアプリとして開かれたときに入力画面を返す */
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('index')
