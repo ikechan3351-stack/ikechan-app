@@ -16,6 +16,7 @@ const SHEET = {
   BASE: '基本時間割',
   RECORD: '記録',
   PLAN: '行事予定',
+  IMPORT: '取りこみ',
 };
 const DAYS = ['月', '火', '水', '木', '金'];
 const MAX_PERIOD = 7; // 1日の校時の上限
@@ -49,6 +50,8 @@ function onOpen() {
     .createMenu('授業時数')
     .addItem('はじめの準備（シートを作る）', 'setupSheets')
     .addItem('学級の一覧を作りなおす（設定の学級数から）', 'rebuildClasses')
+    .addSeparator()
+    .addItem('今までの週案（スプレッドシート）を取りこむ', 'importExcel')
     .addToUi();
 }
 
@@ -630,4 +633,203 @@ function summaryData_(className) {
     (records[c] = records[c] || []).push({ date: d, off: day.off, subjects: day.subjects });
   });
   return { year: y, records: records, holidays: holidaysBetween_(from, to), plan: readPlan_(ss, from, to) };
+}
+
+
+/* ───────── 今までの週案（月ごとのシート）を取りこむ ───────── */
+/*
+ * 読める形：月ごとのシート（4月〜3月）に、1週間が「見出しの列＋月〜金の5列」で横に並んでいるもの。
+ * 見出しの列で行をさがす：「日付」「行事など」「１〜７」（その下の行はメモ）「下校」「持ち物」「宿題」。
+ * ２校時と３校時のあいだの見出しつきの行は「中休みの行」として読む。
+ */
+
+/** 教科名のよみかえ（まぜ書き・正式名など）。「取りこみ」シートの右の表で足せる */
+const IMPORT_ALIAS = {
+  '生かつ': '生活', '体いく': '体育', '音がく': '音楽', '図こう': '図工', '学かつ': '学活',
+  '道とく': '道徳', '書しゃ': '書写', '行じ': '行事', '学級活動': '学活', '特活': '学活',
+  '図画工作': '図工', '総合的な学習の時間': '総合', '総合的な学習': '総合', '特別の教科道徳': '道徳',
+  '英語': '外国語', '学校行事': '行事', 'クラブ活動': 'クラブ', '委員会活動': '委員会',
+};
+
+function importText_(x) {
+  return String(x == null ? '' : x).normalize('NFKC').replace(/[\s　]/g, '');
+}
+
+/** 1枚のシート（2次元の値）から、日ごとの内容をぬき出す。toYmd はセルの日付を 'yyyy-MM-dd' にする関数 */
+function parseWeekSheet_(values, toYmd) {
+  const out = [];
+  const H = values.length;
+  const cell = (r, c) => (r < H && values[r] && values[r][c] != null ? values[r][c] : '');
+  const isDateLabel = t => /^(日付|ひづけ|日づけ)$/.test(t);
+  const isWeekLabel = t => /^(曜日|ようび|よう日)$/.test(t);
+  for (let r = 0; r < H; r++) {
+    const W = (values[r] || []).length;
+    for (let c = 0; c < W; c++) {
+      if (!isDateLabel(importText_(values[r][c]))) continue;
+      // 見出しの列（c）を下へ見て、行の役わりを決める
+      const rows = { event: -1, period: {}, mid: -1, home: -1, bring: -1, hw: -1 };
+      let lastPeriod = 0;
+      for (let rr = r + 1; rr < H; rr++) {
+        const t = importText_(cell(rr, c));
+        if (isDateLabel(t)) break; // 下に次の表があるとき
+        if (/^[1-9]$/.test(t)) { rows.period[Number(t)] = rr; lastPeriod = Number(t); rr++; continue; }
+        if (!t || isWeekLabel(t)) continue;
+        if (/^(下校|げこう|下こう)/.test(t)) rows.home = rr;
+        else if (/^(持ち?物|もちもの|もち物)$/.test(t)) rows.bring = rr;
+        else if (/^(宿題|しゅくだい)$/.test(t)) rows.hw = rr;
+        else if (lastPeriod === 0) { if (rows.event < 0 || t.indexOf('行事') === 0) rows.event = rr; } // １校時より上：行事などの行
+        else if (rows.mid < 0 && rows.home < 0 && !rows.period[lastPeriod + 1]) rows.mid = rr;     // 校時のあいだ：中休みの行
+      }
+      if (!rows.period[1]) continue;
+      // 日付の列：となりの「日付」の見出しまでのあいだで、日付が入っている列（セルの結合で間があいていてもよい）
+      const dayCols = [];
+      for (let cc = c + 1; cc < W && dayCols.length < 7; cc++) {
+        if (isDateLabel(importText_(cell(r, cc)))) break;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(toYmd(cell(r, cc)))) dayCols.push(cc);
+      }
+      dayCols.forEach(dc => {
+        const subjects = [], memos = [];
+        for (let p = 1; p <= MAX_PERIOD; p++) {
+          const pr = rows.period[p];
+          subjects.push(pr == null ? '' : String(cell(pr, dc)).trim());
+          memos.push(pr == null ? '' : String(cell(pr + 1, dc)).trim());
+        }
+        const get = (rr) => (rr < 0 ? '' : String(cell(rr, dc)).trim());
+        out.push({ date: toYmd(cell(r, dc)), event: get(rows.event), subjects: subjects, memos: memos,
+          mid: get(rows.mid), home: get(rows.home), bring: get(rows.bring), homework: get(rows.hw) });
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * セルの教科名を「教科」シートの教科名にそろえる。そろえられないときは null。
+ * 名前・略・ひらがな・よみかえ表で合わせる。同じよみの教科が2つあるとき（外国語と外国語活動）は、
+ * その学年に標準時数があるほうにする。
+ */
+function matchSubject_(text, subjects, grade, alias) {
+  let t = importText_(text);
+  if (!t) return '';
+  if (t.indexOf('下校') >= 0) return ''; // 「給食後下校」など：授業なし
+  if (alias[t]) t = importText_(alias[t]);
+  const hits = subjects.filter(s => importText_(s.name) === t || importText_(s.kana) === t || (t.length === 1 && importText_(s.short) === t));
+  if (!hits.length) return null;
+  const pick = hits.find(s => importText_(s.name) === t) || hits[0];
+  if (grade) {
+    const has = s => s.standard && s.standard[grade - 1] != null;
+    if (!has(pick)) {
+      const same = subjects.find(s => s !== pick && s.kana && importText_(s.kana) === importText_(pick.kana) && has(s));
+      if (same) return same.name;
+    }
+  }
+  return pick.name;
+}
+
+/** 取りこみの準備：「取りこみ」シートを作る */
+function buildImportSheet_(sh) {
+  sh.getRange(1, 1, 1, 3).setValues([['学級名', '今までの週案ファイルのURL', '結果']]);
+  styleHeader_(sh, 3);
+  sh.getRange(1, 5, 1, 2).setValues([['この名前は', 'この教科にする']]);
+  sh.getRange(1, 5, 1, 2).setFontWeight('bold').setBackground('#e8eaf6');
+  sh.setColumnWidth(1, 110); sh.setColumnWidth(2, 380); sh.setColumnWidth(3, 260);
+  sh.setColumnWidth(5, 120); sh.setColumnWidth(6, 120);
+  sh.getRange(12, 1).setValue('※ 使い方：A列に「学級」シートと同じ学級名、B列にその学級の今までの週案（Googleスプレッドシート）のURLを書いて、もう一度「取りこむ」を実行します。');
+  sh.getRange(13, 1).setValue('※ Excel（.xlsx）のファイルは、開いて「ファイル → Googleスプレッドシートとして保存」をしてから、そのURLを書きます。');
+  sh.getRange(14, 1).setValue('※ アプリですでに入力した日は上書きしません。知らない教科名が出たら、右の表（E・F列）に「この名前は → この教科にする」を書いて、もう一度実行します。');
+}
+
+/** 今までの週案を「記録」シートに取りこむ（メニュー、または Apps Script の画面から実行） */
+function importExcel() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const say = (m) => { Logger.log(m); try { SpreadsheetApp.getUi().alert(m); } catch (e) { /* 画面がないとき */ } };
+  let sh = ss.getSheetByName(SHEET.IMPORT);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET.IMPORT);
+    buildImportSheet_(sh);
+    say('「取りこみ」シートを作りました。学級名と、今までの週案ファイルのURLを書いて、もう一度実行してください。');
+    return;
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const tz = ss.getSpreadsheetTimeZone();
+    const settings = readSettings_(ss);
+    const subjects = readSubjects_(ss);
+    const classes = readClasses_(ss);
+    const rows = sh.getDataRange().getValues();
+    const alias = Object.assign({}, IMPORT_ALIAS);
+    rows.slice(1).forEach(r => { if (importText_(r[4]) && importText_(r[5])) alias[importText_(r[4])] = String(r[5]).trim(); });
+
+    const rec = ss.getSheetByName(SHEET.RECORD);
+    const have = {};
+    rec.getDataRange().getValues().slice(1).forEach(r => { have[String(r[R.CLASS]) + '|' + cellDate_(r[R.DATE], tz)] = true; });
+
+    const stamp = Utilities.formatDate(new Date(), tz, 'yyyy/MM/dd HH:mm');
+    const fy = Number(String(settings.year).replace(/[^0-9]/g, '')); // 年度の4月1日〜3月31日だけ取りこむ
+    const from = fy ? fy + '-04-01' : '', to = fy ? (fy + 1) + '-03-31' : '';
+    let outside = 0;
+    const appends = [], report = [], unknownAll = {};
+    for (let i = 1; i < rows.length; i++) {
+      const name = String(rows[i][0]).trim(), url = String(rows[i][1]).trim();
+      if (!name || !url || name.indexOf('※') === 0) continue;
+      const cls = classes.find(c => c.name === name);
+      if (!cls) { sh.getRange(i + 1, 3).setValue('×「学級」シートにない学級名です'); report.push(name + '：学級名がちがいます'); continue; }
+      let src;
+      try { src = SpreadsheetApp.openByUrl(url); } catch (e) {
+        sh.getRange(i + 1, 3).setValue('× ファイルを開けません（URL・共有・Excelのままでないか）');
+        report.push(name + '：ファイルを開けません'); continue;
+      }
+      const stz = src.getSpreadsheetTimeZone();
+      const toYmd = (x) => (x instanceof Date ? Utilities.formatDate(x, stz, 'yyyy-MM-dd') : normDate_(x));
+      // 同じ日が2枚のシートにあるとき（月をまたぐ週）は、授業が書いてあるほう、両方なら その月のシートのほうを使う
+      const byDate = {};
+      src.getSheets().forEach(s => {
+        const m = importText_(s.getName()).match(/^(\d{1,2})月$/);
+        parseWeekSheet_(s.getDataRange().getValues(), toYmd).forEach(d => {
+          const own = !!m && Number(d.date.slice(5, 7)) === Number(m[1]);
+          const filled = d.subjects.some(x => importText_(x) !== '') || importText_(d.event) !== '';
+          const was = byDate[d.date];
+          if (!was || (filled && !was.filled) || (filled === was.filled && own && !was.own)) byDate[d.date] = { own: own, filled: filled, d: d };
+        });
+      });
+      let added = 0, kept = 0, offs = 0;
+      const unknown = {};
+      Object.keys(byDate).sort().forEach(date => {
+        const d = byDate[date].d;
+        if ((from && date < from) || (to && date > to)) { if (d.subjects.some(x => importText_(x))) outside++; return; }
+        const miss = [];
+        const subj = d.subjects.map(x => {
+          const m = matchSubject_(x, subjects, cls.grade, alias);
+          if (m === null) { miss.push(importText_(x)); return String(x).trim(); }
+          return m;
+        });
+        const any = subj.some(x => x !== '');
+        const off = !any && /休/.test(d.event);
+        if (!any && !off) return; // まだ書いていない日
+        if (have[name + '|' + date]) { kept++; return; }
+        miss.forEach(k => { unknown[k] = (unknown[k] || 0) + 1; unknownAll[k] = (unknownAll[k] || 0) + 1; });
+        appends.push([date, name, off ? '休' : '', d.event].concat(subj, d.memos,
+          [d.mid, d.home, d.bring, d.homework, '取りこみ', stamp]));
+        have[name + '|' + date] = true;
+        added++; if (off) offs++;
+      });
+      const unk = Object.keys(unknown).map(k => k + '（' + unknown[k] + '）').join('、');
+      sh.getRange(i + 1, 3).setValue('○ ' + added + '日分' + (offs ? '（休み' + offs + '日）' : '') + (kept ? '・入力ずみで残した日' + kept : '') + (unk ? '・知らない教科名：' + unk : ''));
+      report.push(name + '：' + added + '日分を取りこみ' + (kept ? '（すでに入力ずみの' + kept + '日はそのまま）' : ''));
+    }
+    if (appends.length) {
+      const start = rec.getLastRow() + 1;
+      rec.getRange(start, 1, appends.length, 1).setNumberFormat('@');
+      rec.getRange(start, 1, appends.length, RECORD_WIDTH).setValues(appends);
+    }
+    let msg = report.length ? report.join('\n') : '取りこむ学級がありません。「取りこみ」シートのA列に学級名、B列にURLを書いてください。';
+    if (outside) msg += '\n\n「設定」の年度（' + settings.year + '年度）の外の日が ' + outside + '日あったので、取りこみませんでした。年度が合っているか確かめてください。';
+    const unk = Object.keys(unknownAll);
+    if (unk.length) msg += '\n\n知らない教科名がありました：' + unk.map(k => k + '（' + unknownAll[k] + '回）').join('、') +
+      '\nそのまま入れましたが、集計には数えられません。「取りこみ」シートの右の表に「この名前は → この教科にする」を書き、「記録」シートの取りこんだ行（「入力した人」が「取りこみ」）を消してから、もう一度実行してください。';
+    say(msg);
+  } finally {
+    lock.releaseLock();
+  }
 }
