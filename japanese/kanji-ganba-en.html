@@ -360,6 +360,16 @@ const STROKES = window.KANJI_STROKES || {};
 const ALL_STEPS = [1, 2, 3, 4, 5, 6, 7];
 const PRAISE = ['Well done!', 'Great!', 'Perfect!', 'Excellent!', 'Keep it up!'];
 const KANA = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん';
+// まちがいの字に つかう 濁音・半濁音・小さい字（ぢ・づは まぎらわしいので のぞく）
+const KANA_EX = 'がぎぐげござじずぜぞだでどばびぶべぼぱぴぷぺぽっゃゅょ';
+const kType = c => 'っゃゅょぁぃぅぇぉ'.includes(c) ? 2 : (c.normalize('NFD').length > 1 ? 1 : 0);
+// 答えに 濁音や 小さい字が あれば、同じ しゅるいの まちがいの字を 1こずつ 入れる（答えが すぐ わからないように）
+function kanaExtras(chars, n) {
+  const pool = shuffle([...KANA + KANA_EX].filter(c => !chars.includes(c))), out = [];
+  [...new Set(chars.map(kType))].filter(t => t).forEach(t => { const c = pool.find(x => kType(x) === t && !out.includes(x)); if (c && out.length < n) out.push(c); });
+  pool.forEach(c => { if (out.length < n && !kType(c) && !out.includes(c)) out.push(c); });
+  return out;
+}
 
 // ───────── 状態 ─────────
 const S = { level: 5, ro: true, sound: true, gscope: 'set', set: [], course: [], ci: 0, list: [], qi: 0, cardI: 0, done: [] };
@@ -519,6 +529,8 @@ const lookalike = (a, b) => LOOKALIKE.some(g => g.includes(a) && g.includes(b));
 function distractors(k, n, opt = {}) {
   const res = [];
   const ok = c => c !== k && !res.includes(c) && K[c].yomi !== K[k].yomi && K[c].emo !== K[k].emo
+    // ことばで えらぶ ときは、答えの字を ふくむ ことば（生→先生）や、答えの ことばに ふくまれる字は 出さない
+    && !(opt.word && (K[c].word.includes(k) || K[k].word.includes(c) || K[c].word === K[k].word))
     && !(opt.pic && ((PEOPLE.includes(k) && PEOPLE.includes(c)) || lookalike(k, c)));
   if (opt.similar) similarOf(k).forEach(c => { if (res.length < n && ok(c)) res.push(c); });
   shuffle(S.set).forEach(c => { if (res.length < n && ok(c)) res.push(c); });
@@ -689,7 +701,7 @@ function question() {
       <div class="choices">${ch.map(c => `<button class="ch picch" data-c="${c}" aria-label="${esc(K[c].wen)}">${pic(c)}</button>`).join('')}</div>`;
   } else if (st.n === 4) {
     const chars = [...d.yomi];
-    const extra = shuffle([...KANA].filter(c => !chars.includes(c))).slice(0, 2);
+    const extra = kanaExtras(chars, 2);
     const tiles = shuffle([...chars, ...extra]);
     html = `<p class="q-title">Choose the kana one by one to spell the reading!</p>
       <div class="stage"><div class="word">${esc(d.word)}</div>${S.ro ? `<div class="hintro">Hint: <b>${esc(romaji(d.yomi))}</b></div>` : ''}</div>
@@ -701,7 +713,7 @@ function question() {
       <div class="hidden" id="ry">${yomiBox(d)}<div class="en">${esc(d.wen)}</div></div>
       <div class="acts"><button class="btn ans" id="reveal">🔊 Check the answer</button></div>`;
   } else if (st.n === 6) {
-    const ch = shuffle([k, ...distractors(k, 2, { similar: true })]);
+    const ch = shuffle([k, ...distractors(k, 2, { similar: true, word: true })]);
     say = d.yomi;
     html = `<p class="q-title">Which kanji matches this reading?</p>
       <div class="stage">${pic(k)}${yomiBox(d)}${listenBtn(d)}</div>

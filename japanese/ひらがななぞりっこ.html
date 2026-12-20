@@ -1140,8 +1140,12 @@ function decoys(ans, n, level, avoid) {
   const set = KANA[kanaOf(ans) || S.kana], plain = set.all.filter(c => !SMALL.includes(c) && c !== 'ー' && c.normalize('NFD').length === 1);
   const row = (set.rows.find(r => r.ks.includes(ans)) || { ks: [] }).ks.filter(Boolean);
   const near = [...new Set([...kin(ans), ...LOOKALIKE.filter(g => g.includes(ans)).join('')])];
+  // 答えが 濁音・半濁音・小さい字・ー の ときは、同じ しゅるいの 字も まぜる（ふつうの字だけだと 答えが すぐ わかる）
+  const kind = c => c === 'ー' ? 3 : SMALL.includes(c) ? 2 : c.normalize('NFD').length > 1 ? 1 : 0;
+  const same = kind(ans) ? set.all.filter(c => kind(c) === kind(ans) && c !== 'ー') : [];
   const pools = level === 'hard' ? [near, row, plain] : level === 'mid' ? [row, kin(ans), plain] : [plain];
   const out = [], ng = new Set([ans, ...(avoid || [])]);
+  if (same.length) shuffle(same).slice(0, Math.ceil(n / 2)).forEach(c => { if (out.length < n && !ng.has(c)) { out.push(c); ng.add(c); } });
   pools.forEach(p => shuffle(p).forEach(c => { if (out.length < n && set.all.includes(c) && !ng.has(c)) { out.push(c); ng.add(c); } }));
   return out;
 }
@@ -1251,9 +1255,9 @@ function playGame(type, range, level) {
   // 🎈 ふうせん あなうめ
   function fusen(q) {
     frame(q);
-    const chars = [...q.w], hole = chars.indexOf(q.k);
+    const chars = [...q.w];
     view.querySelector('#gWord').innerHTML = chars.map((c, i) => c === ' ' ? '<span class="sp"></span>'
-      : i === hole ? '<span class="hole" id="gHole"></span>' : `<span class="ch">${esc(c)}</span>`).join('');
+      : c === q.k ? '<span class="hole"></span>' : `<span class="ch">${esc(c)}</span>`).join('');
     const cs = shuffle([q.k, ...decoys(q.k, 4, level, chars)]);
     const colors = ['#ff9aa8', '#8ecdf5', '#9be0c4', '#ffd96b', '#ffb37a', '#c9a8f0'];
     const ys = ['34px', '10px', '0px', '10px', '34px'];
@@ -1269,11 +1273,11 @@ function playGame(type, range, level) {
         return;
       }
       done = true;
-      const h = view.querySelector('#gHole').getBoundingClientRect(), r = b.getBoundingClientRect();
+      const h = view.querySelector('.hole').getBoundingClientRect(), r = b.getBoundingClientRect();
       b.classList.remove('glow'); b.classList.add('fly');
       b.style.transform = `translate(${h.left + h.width / 2 - r.left - r.width / 2}px, ${h.top + h.height / 2 - r.top - r.height / 2}px) scale(.8)`;
       b.style.opacity = '0';
-      later(() => { const hl = view.querySelector('#gHole'); hl.classList.add('fill'); hl.innerHTML = `<b>${esc(q.k)}</b>`; correct(q, miss); }, 550);
+      later(() => { view.querySelectorAll('.hole').forEach(hl => { hl.classList.add('fill'); hl.innerHTML = `<b>${esc(q.k)}</b>`; }); correct(q, miss); }, 550);
     });
   }
 
