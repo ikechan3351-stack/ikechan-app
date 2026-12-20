@@ -1024,6 +1024,36 @@ const GAMES = [
 ];
 const G_N = 10;
 const sentPieces = ex => ex.split(/\s+/).filter(Boolean);
+// 日本語は「鏡で 日光を」「日光を 鏡で」の どちらの じゅんでも 正しい。
+// 「名詞＋を・で・に・へ・が・から・まで・より」の まとまり（前に つく 「大きな」「木の」なども いっしょ）が
+// となりあって いたら、どの じゅんばんでも 正かいに する。まちがいを 正かいに しないよう、かたく きめる：
+//  ・「ならんで」「出して」「なると」「ので」「ために」などの 区切りを こえては うごかさない
+//  ・「した 指に」「とぶ ことを」のように 動きの ことばが 前に つく まとまりは うごかさない
+//  ・さいごの 述語の すぐ前の「〜に・〜で」（大切に します・一年生に なりました）や「気を」は うごかさない
+const MOVABLE = /(を|で|に|へ|が|から|まで|より)、?$/;
+const BARRIER = /(て|んで|いで|ので|ために|ように|たら|ば|ながら|[うくすつぬぶむゆるぐ]と)、?$/;
+const VERB_MOD = /[うくすつぬぶむゆるぐただ]$/;
+const NOMINAL = /(のが|のを|のは|ことを|ことが)、?$/;
+function validOrders(ps) {
+  const groups = [], n = ps.length;
+  let cur = [];
+  const close = mv => { groups.push({ ps: cur, mv }); cur = []; };
+  ps.forEach((p, i) => {
+    cur.push(p);
+    if (i === n - 1 || BARRIER.test(p) || /は、?$/.test(p) || NOMINAL.test(p)) return close(false);
+    if (!MOVABLE.test(p)) return; // 「大きな」「木の」などは つぎの ことばに つく
+    const fixed = (cur.length > 1 && VERB_MOD.test(cur[0])) || /^(いちばん|一番)/.test(cur[0]) || p === '気を'
+      || (i === n - 2 && /[にで]、?$/.test(p));
+    close(!fixed);
+  });
+  if (cur.length) close(false);
+  const perms = a => a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map(r => [x, ...r]));
+  let orders = [[]], run = [];
+  const flush = () => { if (!run.length) return; const ps2 = perms(run); orders = orders.flatMap(o => ps2.map(r => [...o, ...r.flatMap(g => g.ps)])); run = []; };
+  groups.forEach(g => { if (g.mv) run.push(g); else { flush(); orders = orders.map(o => [...o, ...g.ps]); } });
+  flush();
+  return orders;
+}
 const mainMean = k => K[k].mean.split(';')[0].trim();
 // 意味の ことばを 1つずつ（「sun; day」→ sun・day）。1つでも 同じなら「意味が かさなる字」
 const meanTerms = k => K[k].mean.toLowerCase().split(/[;,]/).map(t => t.trim()).filter(Boolean);
@@ -1122,17 +1152,20 @@ function playGame(type) {
       <p class="g-ans" id="gAns"></p>`;
     bindHead();
     const boxes = view.querySelectorAll('#gSent .box');
+    const orders = validOrders(ps), placed = [];
+    // いま おける ピース：ここまで ならべた じゅんと 合う 正しい じゅんばんの、つぎの ピース
+    const okNext = () => orders.filter(o => placed.every((p, i) => o[i] === p)).map(o => o[placed.length]);
     let at = 0, miss = 0, slotMiss = 0;
     view.querySelectorAll('.gtile').forEach(t => t.onclick = () => {
       if (at >= ps.length || t.classList.contains('used')) return;
-      if (t.dataset.p !== ps[at]) {
+      if (!okNext().includes(t.dataset.p)) {
         miss++; slotMiss++; tryAgain();
         t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake');
-        if (slotMiss >= 2) { const r = [...view.querySelectorAll('.gtile:not(.used)')].find(x => x.dataset.p === ps[at]); if (r) r.classList.add('glow'); }
+        if (slotMiss >= 2) { const nx = okNext(), r = [...view.querySelectorAll('.gtile:not(.used)')].find(x => nx.includes(x.dataset.p)); if (r) r.classList.add('glow'); }
         return;
       }
       view.querySelectorAll('.gtile.glow').forEach(x => x.classList.remove('glow'));
-      t.classList.add('used'); boxes[at].classList.remove('next'); boxes[at].textContent = ps[at];
+      t.classList.add('used'); boxes[at].classList.remove('next'); boxes[at].textContent = t.dataset.p; placed.push(t.dataset.p);
       if (at < ps.length - 1) sfx.step();
       at++; slotMiss = 0; const an = view.querySelector('#gAns'); an.textContent = '';
       if (at < ps.length) boxes[at].classList.add('next');
@@ -1269,6 +1302,24 @@ function stepDone() {
   else if (/^[1-7]$/.test(step || '')) startCourse([+step]);
   else if (GAMES.some(x => x.id === p.get('game'))) { menu(); playGame(p.get('game')); }
   else menu();
+})();
+</script>
+<script>
+// ブラウザの「翻訳」で 日本語の 部分（漢字・かな・例文の ピース）まで 訳されて こわれないように、
+// 日本語を ふくむ 文字に translate="no" を つける（英語の 説明は これまでどおり 訳せる）
+(() => {
+  const JA = /[\u3040-\u30ff\u3400-\u9fff\u3005\u3006\uff10-\uff5a]/;
+  const mark = root => {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), list = [];
+    while (w.nextNode()) { const t = w.currentNode; if (JA.test(t.nodeValue) && t.parentElement && !t.parentElement.closest('[translate="no"], script, style, title')) list.push(t); }
+    list.forEach(t => {
+      const p = t.parentElement;
+      const s = document.createElement('span'); s.setAttribute('translate', 'no'); s.className = 'notranslate'; p.insertBefore(s, t); s.appendChild(t);
+    });
+  };
+  mark(document.body);
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) mark(n); else if (n.nodeType === 3 && n.parentElement) mark(n.parentElement); })))
+    .observe(document.body, { childList: true, subtree: true, characterData: false });
 })();
 </script>
 </body>
