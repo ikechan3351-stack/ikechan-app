@@ -1025,6 +1025,9 @@ const GAMES = [
 const G_N = 10;
 const sentPieces = ex => ex.split(/\s+/).filter(Boolean);
 const mainMean = k => K[k].mean.split(';')[0].trim();
+// 意味の ことばを 1つずつ（「sun; day」→ sun・day）。1つでも 同じなら「意味が かさなる字」
+const meanTerms = k => K[k].mean.toLowerCase().split(/[;,]/).map(t => t.trim()).filter(Boolean);
+const sameMean = (a, b) => meanTerms(a).some(t => meanTerms(b).includes(t));
 function confetti() {
   const em = ['🎉', '⭐', '✨', '🌸', '💮'];
   for (let i = 0; i < 18; i++) {
@@ -1037,8 +1040,8 @@ function confetti() {
 const gameKs = () => S.gscope === 'level' ? ORDER : S.set;
 // まちがいの 漢字：にた形 → 同じ まとまり → 同じ レベル の じゅんに。意味が 同じ字は 出さない
 function gDecoys(k, n, opt = {}) {
-  const res = [], mk = mainMean(k);
-  const ok = c => c !== k && !res.includes(c) && K[c] && mainMean(c) !== mk && !(opt.avoid || []).includes(c);
+  const res = [];
+  const ok = c => c !== k && !res.includes(c) && K[c] && !sameMean(c, k) && !(opt.avoid || []).includes(c);
   [opt.similar ? similarOf(k) : [], shuffle(gameKs()), shuffle(ORDER)].forEach(p => p.forEach(c => { if (res.length < n && ok(c)) res.push(c); }));
   return res;
 }
@@ -1055,7 +1058,7 @@ function playGame(type) {
   }
   if (type === 'fill') qs = qs.filter(k => K[k].ex.includes(k));
   // 神経衰弱は 意味が 同じ字（立・台＝stand など）を いっしょに 出さない
-  if (type === 'memory') qs = qs.filter((k, i) => qs.findIndex(c => mainMean(c) === mainMean(k)) === i).slice(0, 6);
+  if (type === 'memory') qs = qs.filter((k, i) => qs.findIndex(c => sameMean(c, k)) === i).slice(0, 6);
   else qs = qs.slice(0, G_N);
   if (type === 'memory' && qs.length < 3) { alert('Choose at least 3 kanji for Memory Match.'); return; }
   const g = GAMES.find(x => x.id === type);
@@ -1139,8 +1142,8 @@ function playGame(type) {
 
   // 📝 例文あなうめ（例文の 中の その漢字 1字を あける）
   function fill(k) {
-    const d = K[k], at = d.ex.indexOf(k), cs = shuffle([k, ...gDecoys(k, 2, { similar: true, avoid: [...d.ex] })]);
-    const sent = `${esc(d.ex.slice(0, at))}<span class="hole" id="gHole"></span>${esc(d.ex.slice(at + 1))}`;
+    const d = K[k], cs = shuffle([k, ...gDecoys(k, 2, { similar: true, avoid: [...d.ex] })]);
+    const sent = d.ex.split(k).map(esc).join('<span class="hole"></span>');
     view.innerHTML = `${head()}
       <p class="g-sub">Which kanji goes in the box?</p>
       <div class="g-sent" style="display:block;text-align:center">${sent}</div>
@@ -1159,7 +1162,7 @@ function playGame(type) {
         return;
       }
       done = true; b.classList.add('ok'); view.querySelectorAll('.fch').forEach(x => { if (x !== b) x.classList.add('dim'); });
-      const h = view.querySelector('#gHole'); h.classList.add('fill'); h.textContent = k;
+      view.querySelectorAll('.g-sent .hole').forEach(h => { h.classList.add('fill'); h.textContent = k; });
       correct(k, miss, `${k} = ${esc(d.mean)}　${wordAns(d)}`, () => speak(d.ex));
     });
   }

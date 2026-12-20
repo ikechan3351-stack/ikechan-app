@@ -13,7 +13,7 @@ const WORDS_MEAN = {
   'ちくわ': 'fish cake roll', 'ちず': 'map', 'ちりとり': 'dustpan', 'つき': 'moon', 'つくえ': 'desk', 'つみき': 'building blocks',
   'てぶくろ': 'gloves', 'てるてるぼうず': 'weather doll', 'てがみ': 'letter', 'とんぼ': 'dragonfly', 'とけい': 'clock', 'とり': 'bird',
   'なす': 'eggplant', 'なわとび': 'jump rope', 'なし': 'pear', 'にんじん': 'carrot', 'にわとり': 'chicken', 'にじ': 'rainbow',
-  'ぬいぐるみ': 'stuffed toy', 'ぬりえ': 'coloring picture', 'ぬいばり': 'sewing needle', 'ねこ': 'cat', 'ねずみ': 'mouse', 'ねぎ': 'green onion',
+  'ぬいぐるみ': 'stuffed toy', 'ぬりえ': 'coloring page', 'ぬいばり': 'sewing needle', 'ねこ': 'cat', 'ねずみ': 'mouse', 'ねぎ': 'green onion',
   'のこぎり': 'saw', 'のりまき': 'sushi roll', 'のうさぎ': 'hare', 'はな': 'flower', 'はさみ': 'scissors', 'はと': 'pigeon',
   'ひよこ': 'chick', 'ひまわり': 'sunflower', 'ひこうき': 'airplane', 'ふうせん': 'balloon', 'ふね': 'ship', 'ふくろう': 'owl',
   'へび': 'snake', 'へちま': 'loofah', 'へや': 'room', 'ほし': 'star', 'ほん': 'book', 'ほうき': 'broom',
