@@ -372,26 +372,37 @@ const BOUNDARY_LINES = ["<line x1=\"320.227\" y1=\"361.996\" x2=\"582.351\" y2=\
     dragLayer.appendChild(g);
     const bb = prefG[st.cur].getBBox();
     const bbc = { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
-    st.drag = { g, bbc, grab: null, moving: true };
+    st.drag = { g, bbc, grab: null, moving: true, id: ev.pointerId };
     const lp = localPoint(ev);
     setPieceT(lp.x - bbc.x, lp.y - bbc.y);
   }
   function startDragFromPiece(ev) {
     if (!st.drag || st.drag.moving) return;
     ev.preventDefault();
+    st.drag.id = ev.pointerId;
     const lp = localPoint(ev);
     st.drag.grab = { x: lp.x - st.drag.T.x, y: lp.y - st.drag.T.y };
     st.drag.moving = true;
   }
+  // さわった指だけを追い（2本目の指では飛ばない）、画面の書きかえ1回につき1度だけ動かす
+  let dragFrame = 0, dragEv = null;
   function moveDrag(ev) {
-    if (!st.drag || !st.drag.moving) return;
+    if (!st.drag || !st.drag.moving || ev.pointerId !== st.drag.id) return;
     ev.preventDefault();
-    const lp = localPoint(ev);
+    dragEv = { clientX: ev.clientX, clientY: ev.clientY };
+    if (!dragFrame) dragFrame = requestAnimationFrame(followDrag);
+  }
+  function followDrag() {
+    cancelAnimationFrame(dragFrame); dragFrame = 0;
+    if (!dragEv || !st.drag || !st.drag.moving) { dragEv = null; return; }
+    const lp = localPoint(dragEv);
+    dragEv = null;
     if (st.drag.grab) setPieceT(lp.x - st.drag.grab.x, lp.y - st.drag.grab.y);
     else setPieceT(lp.x - st.drag.bbc.x, lp.y - st.drag.bbc.y);
   }
-  function endDrag() {
-    if (!st.drag || !st.drag.moving) return;
+  function endDrag(ev) {
+    if (!st.drag || !st.drag.moving || ev.pointerId !== st.drag.id) return;
+    followDrag();   // さいごの位置まで きちんと動かしてから判定する
     st.drag.moving = false; st.drag.grab = null;
     const p = byCode[st.cur];
     const d = Math.hypot(st.drag.T.x - p.tx, st.drag.T.y - p.ty);

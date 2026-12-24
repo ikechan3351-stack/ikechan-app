@@ -12,7 +12,7 @@
     background: #fbf3f4;
     color: #333;
     -webkit-user-select: none; user-select: none;
-    touch-action: none;
+    touch-action: manipulation;
   }
   header {
     background: #c94a5a; color: #fff;
@@ -42,6 +42,7 @@
   .toolbar .hint { font-size: 13px; color: #777; margin-left: auto; }
 
   .stage {
+    touch-action: none;
     position: relative; width: 100%; max-width: 940px; height: 640px;
     margin: 16px auto;
     background: #fff;
@@ -75,7 +76,11 @@
   svg.piece {
     position: absolute; top: 0; left: 0; overflow: visible; cursor: grab;
     filter: drop-shadow(0 2px 2px rgba(0,0,0,0.18));
+    transform-origin: 50% 50%; will-change: transform;
+    pointer-events: none;   /* 四角い枠の透明な部分では つかめないようにする */
   }
+  svg.piece polygon, svg.piece circle { pointer-events: auto; }
+  svg.piece.settle { transition: transform .18s ease-out; }
   svg.piece.dragging { cursor: grabbing; }
   svg.piece polygon { stroke: rgba(255,255,255,0.45); stroke-width: 1.5; stroke-linejoin: round; }
   svg.piece .rot-handle { cursor: grab; display: none; }
@@ -83,7 +88,7 @@
   svg.piece.dragging .rot-handle { cursor: grabbing; }
 
   .msg {
-    position: absolute; top: 14px; left: 50%;
+    position: absolute; z-index: 100000; top: 14px; left: 50%;
     transform: translateX(-50%) scale(0.8);
     background: #ffcf3f; color: #6b4e00;
     padding: 10px 26px; border-radius: 24px; font-weight: bold; font-size: 20px;
@@ -123,6 +128,8 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 // 9ピース（傾けた正方形の7ピース＋左右のふくらみ）。local=形、home=完成時の左上位置。
 const HEART_PIECES = [{"id":"bigTop","color":"#e2586a","local":[[0,0],[282.84,282.84],[0,282.84]],"home":{"x":282.84,"y":0}},{"id":"bigLeft","color":"#d64a5c","local":[[282.84,0],[282.84,282.84],[0,282.84]],"home":{"x":0,"y":0}},{"id":"smTopR","color":"#e2586a","local":[[141.42,0],[0,141.42],[0,0]],"home":{"x":424.26,"y":282.84}},{"id":"square","color":"#c94a5a","local":[[0,0],[141.42,0],[141.42,141.42],[0,141.42]],"home":{"x":282.84,"y":282.84}},{"id":"smMid","color":"#d64a5c","local":[[141.42,0],[0,0],[141.42,141.42]],"home":{"x":141.42,"y":282.84}},{"id":"para","color":"#e2586a","local":[[0,0],[141.42,141.42],[282.84,141.42],[141.42,0]],"home":{"x":0,"y":282.84}},{"id":"medBR","color":"#d64a5c","local":[[0,0],[141.42,141.42],[282.84,0]],"home":{"x":141.42,"y":424.26}},{"id":"humpTop","color":"#c94a5a","local":[[0,58.58],[30.31,33.71],[64.88,15.22],[102.4,3.84],[141.42,0],[180.44,3.84],[217.96,15.22],[252.54,33.71],[282.84,58.58],[307.72,88.89],[326.2,123.46],[337.58,160.98],[341.42,200],[337.58,239.02],[326.2,276.54],[307.72,311.11],[282.84,341.42]],"home":{"x":282.84,"y":-58.58}},{"id":"humpLeft","color":"#e2586a","local":[[341.42,58.58],[311.11,33.71],[276.54,15.22],[239.02,3.84],[200,0],[160.98,3.84],[123.46,15.22],[88.89,33.71],[58.58,58.58],[33.71,88.89],[15.22,123.46],[3.84,160.98],[0,200],[3.84,239.02],[15.22,276.54],[33.71,311.11],[58.58,341.42]],"home":{"x":-58.58,"y":-58.58}}];
 
+// 目あての角度(to)と同じ向きで、いまの角度(from)から いちばん近い回り方を返す
+function nearestRot(from, to){ return to + Math.round((from-to)/360)*360; }
 function rotatePt(x,y,deg){ const r=deg*Math.PI/180,c=Math.cos(r),s=Math.sin(r); return [x*c-y*s, x*s+y*c]; }
 
 // 全体を少し小さくして、グリッド枠の外にピースを置く余白を作る
@@ -144,6 +151,8 @@ function centerOffset(){
 
 // ===== ピース生成 =====
 const pieces = [];
+let activeDrag = null;  // いま動かしているピース（同時に動かせるのは1つ）
+let topZ = 1;           // 重なりの順番（さわったピースほど上）
 HEART_PIECES.forEach((def, idx)=>{
   const xs=def.local.map(p=>p[0]), ys=def.local.map(p=>p[1]);
   const w=Math.max(...xs), h=Math.max(...ys);
@@ -169,45 +178,78 @@ HEART_PIECES.forEach((def, idx)=>{
 
   const s={ idx, el:svg, w, h, local:def.local, home:def.home, x:0,y:0,rot:0,flip:1 };
   svg.__state=s;
-  s.apply=()=>{ svg.style.left=s.x+'px'; svg.style.top=s.y+'px'; svg.style.transformOrigin='50% 50%'; svg.style.transform=`rotate(${s.rot}deg) scaleX(${s.flip})`; };
+  s.apply = ()=>{
+    svg.style.transform = `translate(${s.x}px,${s.y}px) rotate(${s.rot}deg) scaleX(${s.flip})`;
+  };
 
-  // 本体＝移動／ハンドル＝回転
-  let mode=null, start=null;
+  // ===== 動かす・回す =====
+  // なめらかに動かすためのくふう
+  //  ・位置は left/top でなく transform で決める（画面の配置計算をやり直さなくてすむ）
+  //  ・指の動きは、画面の書きかえ1回につき1度だけ反映する（requestAnimationFrame）
+  //  ・さわった指だけを追う（2本目の指や手のひらが当たっても飛ばない）
+  let drag=null, frame=0;
   svg.addEventListener('pointerdown', e=>{
-    e.preventDefault(); stage.appendChild(svg);
+    e.preventDefault();
+    if(activeDrag || e.button!==0) return;
+    svg.style.zIndex = ++topZ;    // 最前面へ
     selectPiece(svg);             // このピースだけ〇印を表示
-    const p=getPoint(e);
-    if(e.target.classList.contains('rot-handle')){
-      mode='rotate';
-      const cx=s.x+w/2, cy=s.y+h/2;
-      start={ ang:Math.atan2(p.y-cy,p.x-cx), rot0:s.rot, moved:false };
-    } else {
-      mode='move'; svg.classList.add('dragging');
-      start={px:p.x,py:p.y,ox:s.x,oy:s.y};
-    }
-    window.addEventListener('pointermove',move); window.addEventListener('pointerup',up);
+    svg.classList.remove('settle');
+    const r=stage.getBoundingClientRect();
+    const cx=r.left+stage.clientLeft+s.x+w/2, cy=r.top+stage.clientTop+s.y+h/2;
+    const rotate=e.target.classList.contains('rot-handle');
+    drag=activeDrag={ id:e.pointerId, mode:rotate?'rotate':'move', moved:false,
+      px:e.clientX, py:e.clientY, nx:e.clientX, ny:e.clientY,
+      ox:s.x, oy:s.y, rot0:s.rot, cx, cy, ang:Math.atan2(e.clientY-cy, e.clientX-cx) };
+    svg.classList.add('dragging');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   });
   function move(e){
-    if(!start)return; const p=getPoint(e);
-    if(mode==='move'){ s.x=start.ox+(p.x-start.px); s.y=start.oy+(p.y-start.py); }
-    else { const cx=s.x+w/2, cy=s.y+h/2; const ang=Math.atan2(p.y-cy,p.x-cx); s.rot=start.rot0+(ang-start.ang)*180/Math.PI; start.moved=true; }
+    if(!drag || e.pointerId!==drag.id) return;
+    drag.nx=e.clientX; drag.ny=e.clientY;
+    if(!drag.moved && Math.hypot(drag.nx-drag.px, drag.ny-drag.py)<4) return;  // 指のわずかなふるえは無視
+    drag.moved=true;
+    if(!frame) frame=requestAnimationFrame(follow);
+  }
+  function follow(){
+    frame=0;
+    if(!drag || !drag.moved) return;
+    if(drag.mode==='move'){
+      // ピースのまん中がステージの外へ出ないようにする（見失わないように）
+      s.x = Math.max(-w/2, Math.min(stage.clientWidth-w/2, drag.ox+drag.nx-drag.px));
+      s.y = Math.max(-h/2, Math.min(stage.clientHeight-h/2, drag.oy+drag.ny-drag.py));
+    } else {
+      s.rot = drag.rot0 + (Math.atan2(drag.ny-drag.cy, drag.nx-drag.cx)-drag.ang)*180/Math.PI;
+    }
     s.apply();
   }
-  function up(){
+  function up(e){
+    if(!drag || e.pointerId!==drag.id) return;
+    cancelAnimationFrame(frame); follow();     // さいごの位置まで きちんと動かす
     svg.classList.remove('dragging');
-    window.removeEventListener('pointermove',move); window.removeEventListener('pointerup',up);
-    if(mode==='rotate'){
-      if(!start.moved) s.rot+=45;
-      s.rot=Math.round(s.rot/45)*45; s.rot=((s.rot%360)+360)%360; s.apply();
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    if(drag.mode==='rotate'){
+      if(!drag.moved && e.type==='pointerup') s.rot += 45;   // 〇印を軽くタップ→45°
+      s.rot = Math.round(s.rot/45)*45;         // 指を離すと45°刻みにピタッ
+      svg.classList.add('settle');
+      s.apply();
     }
-    mode=null; start=null; checkComplete();
+    drag=activeDrag=null;
+    checkComplete();
   }
-  svg.addEventListener('contextmenu', e=>{ e.preventDefault(); s.flip*=-1; s.apply(); checkComplete(); });
+  svg.addEventListener('contextmenu', e=>{
+    e.preventDefault();
+    if(drag && drag.moved) return;             // 動かしている途中の長おしでは裏返さない
+    svg.classList.add('settle');
+    s.flip*=-1; s.apply(); checkComplete();
+  });
 
   stage.appendChild(svg);
   pieces.push(s);
 });
-function getPoint(e){ const r=stage.getBoundingClientRect(); return {x:e.clientX-r.left, y:e.clientY-r.top}; }
 
 // ピースの選択（選んだピースだけ回転ハンドルを表示）
 function selectPiece(el){
@@ -215,7 +257,7 @@ function selectPiece(el){
 }
 // 何もない場所をクリックしたら選択解除
 stage.addEventListener('pointerdown', e=>{
-  if(e.target===stage) selectPiece(null);
+  if(!activeDrag && e.target===stage) selectPiece(null);
 });
 
 // ピースの現在の絶対頂点
@@ -262,7 +304,8 @@ function drawShadow(){
 function solve(){
   const {ox,oy}=centerOffset();
   for(const s of pieces){
-    s.rot=0; s.flip=1;
+    s.el.classList.add('settle');
+    s.rot=nearestRot(s.rot, 0); s.flip=1;
     s.x = s.home.x + ox;
     s.y = s.home.y + oy;
     s.apply();
@@ -281,6 +324,7 @@ function shuffle(){
   const bb = boardRect;  // グリッド枠の外に置く
   const placed=[];
   for(const s of pieces){
+    s.el.classList.add('settle');
     // 候補位置をたくさん試し、グリッド枠・他ピースと一番重ならない場所を選ぶ
     let best=null, bestScore=Infinity;
     for(let t=0; t<300; t++){

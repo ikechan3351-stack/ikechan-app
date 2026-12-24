@@ -13,7 +13,7 @@
     color: #333;
     -webkit-user-select: none;
     user-select: none;
-    touch-action: none;
+    touch-action: manipulation;
   }
   header {
     background: #2f9e8f;
@@ -105,6 +105,7 @@
   .toolbar .hint { font-size: 13px; color: #666; margin-left: auto; }
 
   .stage {
+    touch-action: none;
     position: relative;
     width: 100%;
     max-width: 940px;
@@ -163,7 +164,11 @@
     overflow: visible;
     cursor: grab;
     filter: drop-shadow(0 2px 2px rgba(0,0,0,0.18));
+    transform-origin: 50% 50%; will-change: transform;
+    pointer-events: none;   /* 四角い枠の透明な部分では つかめないようにする */
   }
+  svg.piece polygon, svg.piece circle { pointer-events: auto; }
+  svg.piece.settle { transition: transform .18s ease-out; }
   svg.piece.dragging { cursor: grabbing; }
   svg.piece polygon {
     stroke: rgba(255,255,255,0.5);
@@ -175,7 +180,7 @@
   svg.piece.dragging .rot-handle { cursor: grabbing; }
 
   .msg {
-    position: absolute;
+    position: absolute; z-index: 100000;
     top: 14px; left: 50%;
     transform: translateX(-50%) scale(0.8);
     background: #ffcf3f;
@@ -236,6 +241,8 @@ const TANGRAM = [
 ];
 
 // ===== 幾何ユーティリティ =====
+// 目あての角度(to)と同じ向きで、いまの角度(from)から いちばん近い回り方を返す
+function nearestRot(from, to){ return to + Math.round((from-to)/360)*360; }
 function rotatePt(x, y, deg){
   const r = deg*Math.PI/180, c = Math.cos(r), s = Math.sin(r);
   return [x*c - y*s, x*s + y*c];
@@ -280,6 +287,8 @@ for(const k in FIGURES){ FIGURES[k].polys = FIGURES[k].polys.map(poly=>poly.map(
 
 // ===== ピース生成 =====
 const pieces = [];
+let activeDrag = null;  // いま動かしているピース（同時に動かせるのは1つ）
+let topZ = 1;           // 重なりの順番（さわったピースほど上）
 function makePiece(def, idx){
   const xs=def.pts.map(p=>p[0]), ys=def.pts.map(p=>p[1]);
   const minX=Math.min(...xs), minY=Math.min(...ys);
@@ -316,67 +325,78 @@ function makePiece(def, idx){
   const state = { idx, el:svg, w, h, local, x:0, y:0, rot:0, flip:1 };
   svg.__state = state;
   state.apply = ()=>{
-    svg.style.left = state.x+'px';
-    svg.style.top = state.y+'px';
-    svg.style.transformOrigin = '50% 50%';
-    svg.style.transform = `rotate(${state.rot}deg) scaleX(${state.flip})`;
+    svg.style.transform = `translate(${state.x}px,${state.y}px) rotate(${state.rot}deg) scaleX(${state.flip})`;
   };
 
-  // ドラッグ（本体＝移動／ハンドル＝回転）
-  let mode=null, start=null;
+  // ===== 動かす・回す =====
+  // なめらかに動かすためのくふう
+  //  ・位置は left/top でなく transform で決める（画面の配置計算をやり直さなくてすむ）
+  //  ・指の動きは、画面の書きかえ1回につき1度だけ反映する（requestAnimationFrame）
+  //  ・さわった指だけを追う（2本目の指や手のひらが当たっても飛ばない）
+  let drag=null, frame=0;
   svg.addEventListener('pointerdown', e=>{
     e.preventDefault();
-    stage.appendChild(svg);       // 最前面へ
+    if(activeDrag || e.button!==0) return;
+    svg.style.zIndex = ++topZ;    // 最前面へ
     selectPiece(svg);             // このピースだけ〇印を表示
-    const p=getPoint(e);
-    if(e.target.classList.contains('rot-handle')){
-      mode='rotate';
-      const cx=state.x+w/2, cy=state.y+h/2;
-      start={ ang:Math.atan2(p.y-cy, p.x-cx), rot0:state.rot, moved:false };
-    } else {
-      mode='move';
-      svg.classList.add('dragging');
-      start={ px:p.x, py:p.y, ox:state.x, oy:state.y };
-    }
+    svg.classList.remove('settle');
+    const r=stage.getBoundingClientRect();
+    const cx=r.left+stage.clientLeft+state.x+w/2, cy=r.top+stage.clientTop+state.y+h/2;
+    const rotate=e.target.classList.contains('rot-handle');
+    drag=activeDrag={ id:e.pointerId, mode:rotate?'rotate':'move', moved:false,
+      px:e.clientX, py:e.clientY, nx:e.clientX, ny:e.clientY,
+      ox:state.x, oy:state.y, rot0:state.rot, cx, cy, ang:Math.atan2(e.clientY-cy, e.clientX-cx) };
+    svg.classList.add('dragging');
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   });
   function move(e){
-    if(!start) return;
-    const p=getPoint(e);
-    if(mode==='move'){
-      state.x = start.ox + (p.x-start.px);
-      state.y = start.oy + (p.y-start.py);
+    if(!drag || e.pointerId!==drag.id) return;
+    drag.nx=e.clientX; drag.ny=e.clientY;
+    if(!drag.moved && Math.hypot(drag.nx-drag.px, drag.ny-drag.py)<4) return;  // 指のわずかなふるえは無視
+    drag.moved=true;
+    if(!frame) frame=requestAnimationFrame(follow);
+  }
+  function follow(){
+    frame=0;
+    if(!drag || !drag.moved) return;
+    if(drag.mode==='move'){
+      // ピースのまん中がステージの外へ出ないようにする（見失わないように）
+      state.x = Math.max(-w/2, Math.min(stage.clientWidth-w/2, drag.ox+drag.nx-drag.px));
+      state.y = Math.max(-h/2, Math.min(stage.clientHeight-h/2, drag.oy+drag.ny-drag.py));
     } else {
-      const cx=state.x+w/2, cy=state.y+h/2;
-      const ang=Math.atan2(p.y-cy, p.x-cx);
-      state.rot = start.rot0 + (ang-start.ang)*180/Math.PI;
-      start.moved=true;
+      state.rot = drag.rot0 + (Math.atan2(drag.ny-drag.cy, drag.nx-drag.cx)-drag.ang)*180/Math.PI;
     }
     state.apply();
   }
-  function up(){
+  function up(e){
+    if(!drag || e.pointerId!==drag.id) return;
+    cancelAnimationFrame(frame); follow();     // さいごの位置まで きちんと動かす
     svg.classList.remove('dragging');
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
-    if(mode==='rotate'){
-      if(!start.moved) state.rot += 45;          // ハンドルを軽くタップ→45°
-      state.rot = Math.round(state.rot/45)*45;    // 指を離すと45°刻みにピタッ
-      state.rot = ((state.rot%360)+360)%360;
+    window.removeEventListener('pointercancel', up);
+    if(drag.mode==='rotate'){
+      if(!drag.moved && e.type==='pointerup') state.rot += 45;   // 〇印を軽くタップ→45°
+      state.rot = Math.round(state.rot/45)*45;         // 指を離すと45°刻みにピタッ
+      svg.classList.add('settle');
       state.apply();
     }
-    mode=null; start=null;
+    drag=activeDrag=null;
     checkComplete();
   }
-  svg.addEventListener('contextmenu', e=>{ e.preventDefault(); state.flip*=-1; state.apply(); checkComplete(); });
+  svg.addEventListener('contextmenu', e=>{
+    e.preventDefault();
+    if(drag && drag.moved) return;             // 動かしている途中の長おしでは裏返さない
+    svg.classList.add('settle');
+    state.flip*=-1; state.apply(); checkComplete();
+  });
 
   stage.appendChild(svg);
   pieces.push(state);
 }
-function getPoint(e){
-  const r = stage.getBoundingClientRect();
-  return { x:e.clientX-r.left, y:e.clientY-r.top };
-}
+
 TANGRAM.forEach(makePiece);
 
 // ピースの選択（選んだピースだけ回転ハンドルを表示）
@@ -385,7 +405,7 @@ function selectPiece(el){
 }
 // 何もない場所をクリックしたら選択解除
 stage.addEventListener('pointerdown', e=>{
-  if(e.target===stage || e.target.closest('svg.shadow')) selectPiece(null);
+  if(!activeDrag && (e.target===stage || e.target.closest('svg.shadow'))) selectPiece(null);
 });
 
 // ピースの現在の絶対頂点を計算（CSS transformと一致させる）
@@ -478,7 +498,8 @@ function solve(){
           const moved = test.map(([x,y])=>[x+off[0], y+off[1]]);
           if(polyMatch(moved, tgt, 8)){
             // pieceVertices(s) = testVertices + (s.x, s.y) なので s.x=off でぴったり合う
-            s.rot=rot; s.flip=flip; s.x=off[0]; s.y=off[1];
+            s.el.classList.add('settle');
+            s.rot=nearestRot(s.rot, rot); s.flip=flip; s.x=off[0]; s.y=off[1];
             s.apply();
             used[pi]=true; done=true;
           }
@@ -541,6 +562,7 @@ function shuffle(){
   const bb = boardRect;  // グリッド枠の外に置く
   const placed=[];
   for(const s of pieces){
+    s.el.classList.add('settle');
     // 候補位置をたくさん試し、グリッド枠・他ピースと一番重ならない場所を選ぶ
     let best=null, bestScore=Infinity;
     for(let t=0; t<300; t++){
