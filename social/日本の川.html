@@ -416,12 +416,36 @@ const BOUNDARY_LINES = ["<line x1=\"320.227\" y1=\"361.996\" x2=\"582.351\" y2=\
       const g = document.createElementNS(NS, 'g');
       g.setAttribute('class', 'river-g'); g.dataset.id = r.id;
       g.innerHTML = `<path class="hit" d="${r.d}" vector-effect="non-scaling-stroke"/><path class="line" d="${r.d}" vector-effect="non-scaling-stroke"/>`;
-      g.addEventListener('click', () => opt.onPick && opt.onPick(r.id));
       rl.appendChild(g); m.riverG[r.id] = g;
     }
+    // 川の「さわれる太さ」が重なる所でも、いちばん近い川をえらぶ
+    svg.addEventListener('click', (ev) => {
+      const id = opt.onPick && nearestRiver(rl, G.list, ev.clientX, ev.clientY);
+      if (id) opt.onPick(id);
+    });
     m.draw = () => drawOverlay(m);
     m.draw();
     return m;
+  }
+  function nearestRiver(layer, list, cx, cy) {
+    const t = layer.getScreenCTM();
+    if (!t) return null;
+    const X = (p) => t.a * p[0] + t.c * p[1] + t.e, Y = (p) => t.b * p[0] + t.d * p[1] + t.f;
+    let best = null, bd = 14;  // 14px より遠いときは、川をえらんでいない
+    for (const r of list) {
+      if (r.point) {  // ぶつぶつ川は点でかいてある
+        const p = WAKAYAMA_RIVERS.butsubutsu, d = Math.hypot(X(p) - cx, Y(p) - cy) - 4;
+        if (d < bd) { bd = d; best = r.id; }
+        continue;
+      }
+      for (let i = 1; i < r.xy.length; i++) {
+        const ax = X(r.xy[i - 1]), ay = Y(r.xy[i - 1]), vx = X(r.xy[i]) - ax, vy = Y(r.xy[i]) - ay;
+        const L = vx * vx + vy * vy, k = L ? Math.max(0, Math.min(1, ((cx - ax) * vx + (cy - ay) * vy) / L)) : 0;
+        const d = Math.hypot(ax + k * vx - cx, ay + k * vy - cy);
+        if (d < bd) { bd = d; best = r.id; }
+      }
+    }
+    return best;
   }
   // 和歌山県の地図では、田辺市を少し色づけしておく
   const baseFill = (m, n) => m.kind === 'wk' && n === '田辺市' ? '#e6f0d8' : '#f4f1e8';
