@@ -39,7 +39,7 @@
   .tab.active { background: #558b2f; border-color: #558b2f; color: #fff; }
   .tab:disabled { opacity: 0.5; cursor: default; }
 
-  canvas { display: block; width: 100%; touch-action: none; }
+  canvas { display: block; width: 100%; touch-action: pan-y; }   /* 車は横に引く。たてになぞるとスクロール */
   #course { aspect-ratio: 1000 / 300; border-radius: 8px; }
 
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin-top: 6px; }
@@ -333,9 +333,9 @@ function drawLauncher(ctx) {
   for (let c = 0; c <= 15; c++) {
     const x = toX(-c / 100), big = c % 5 === 0;
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - (big ? 12 : 6)); ctx.stroke();
-    if (big && (FS < 1.3 || c % 15 === 0)) label(ctx, c + '', x, y + 14, '#6d4c41', 14);   // せまい画面では 0 と 15 だけ
+    if (big && (FS < 1.3 || c % 15 === 0)) label(ctx, c + '', x, y + (FS < 1.3 ? 14 : 10), '#6d4c41', 14);   // せまい画面では 0 と 15 だけ
   }
-  label(ctx, 'ゴムののび(cm)', toX(-0.075), y + 34, '#6d4c41', 14);
+  label(ctx, 'ゴムののび(cm)', toX(-0.075), y + (FS < 1.3 ? 34 : 36), '#6d4c41', 14);
 }
 
 function drawFan(ctx) {
@@ -394,7 +394,10 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(x, ry - 20); ctx.lineTo(x, ry - 20 + (big ? 18 : mid ? 12 : 6)); ctx.stroke();
   }
   const every = FS > 1.4 ? 2 : 1;
-  for (let m = 0; m <= COURSE_M; m += every) label(ctx, m + 'm', toX(m), ry + 20, '#4e342e', 16);
+  for (let m = 0; m <= COURSE_M; m += every) {
+    if (m === 0 && FS >= 1.3 && tab === 'rubber') label(ctx, '0m', X0 + 12, ry + 20, '#4e342e', 16, 'left');   // せまい画面では、ゴムののびの目もりと重ならないように右へ
+    else label(ctx, m + 'm', toX(m), ry + 20, '#4e342e', 16);
+  }
   // スタートの線
   ctx.strokeStyle = '#2e7d32'; ctx.lineWidth = 3; ctx.setLineDash([8, 5]);
   ctx.beginPath(); ctx.moveTo(X0, 30); ctx.lineTo(X0, ROAD_Y); ctx.stroke(); ctx.setLineDash([]);
@@ -437,7 +440,8 @@ function draw() {
     // 走っている間はいまの力、まっているとき（ゴム）は、のばしたゴムの力
     const F = car.state === 'run' ? car.force : (car.state === 'ready' && tab === 'rubber' ? K * stretchCm / 100 : 0);
     const len = Math.min(220, F * 40);
-    if (len > 4) arrow(ctx, toX(pos) - CAR_L / 2, ROAD_Y - 130, toX(pos) - CAR_L / 2 + len, '#e65100', tab === 'rubber' ? 'ゴムの力' : '風の力');
+    const ay = ROAD_Y - (tab === 'rubber' && FS >= 1.3 ? 92 : 130);   // せまい画面では「スタート」の文字と重ならないように下げる
+    if (len > 4) arrow(ctx, toX(pos) - CAR_L / 2, ay, toX(pos) - CAR_L / 2 + len, '#e65100', tab === 'rubber' ? 'ゴムの力' : '風の力');
   }
   // 走っている間の速さ・きょり
   if (car.state === 'run' && car.pos > 0) label(ctx, fmtDist(Math.round(car.pos * 100)), toX(car.pos) - CAR_L / 2, ROAD_Y - 48 - (tab === 'wind' ? 60 : 0), '#0d47a1', 16);
@@ -552,13 +556,14 @@ requestAnimationFrame(loop);
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
   let finger = null;   // いま動かしている指
+  let kind = '', down = '';   // 動かしている物の種類と、さいごにさわった物の種類（指・ペン・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = down; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') down = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; down = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの手のひらは無視する）
     e.stopImmediatePropagation();
   }, true);
 })();

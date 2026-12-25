@@ -33,6 +33,7 @@
      mount: '#ここに入れたい場所'  … 書くと、右に固定せず、その場所の中に表示する
      chart.sortBy: 'h'  … 横じくが文字（例：'正午'）のとき、記録の中の h の小さい順にならべる
                           （h は表に出さない記録の項目でもよい）
+     chart.xLabel: '日数' … 横じくの名前（横じくの項目が表にないときや、名前をかえたいとき）
      chart: false  … グラフを出さない（「つく／つかない」のような、数でない結果の表だけのとき）
 
    【そのほかの命令】
@@ -71,7 +72,7 @@
   }
   const num = v => { const n = parseFloat(v); return isFinite(n) ? n : null; };
   const colOf = k => S.cfg.columns.find(c => c.key === k) || { key: k, label: k };
-  const colTitle = c => plain(c.label) + (c.unit ? '（' + c.unit + '）' : '');
+  const colTitle = c => plain(c.label) + (c.unit ? '（' + plain(c.unit) + '）' : '');
   // 数字を表に出す形にする（digits があれば小数の位をそろえる）
   function fmt(v, col) {
     if (v == null || v === '') return '';
@@ -332,7 +333,7 @@
   function renderTable() {
     const cols = S.cfg.columns, recs = S.data.records;
     let h = '<thead><tr><th>' + R('回', 'かい') + '</th>' +
-      cols.map(c => '<th>' + c.label + (c.unit ? '<span class="ws-unit">（' + esc(c.unit) + '）</span>' : '') + '</th>').join('') +
+      cols.map(c => '<th>' + c.label + (c.unit ? '<span class="ws-unit">（' + c.unit + '）</span>' : '') + '</th>').join('') +
       '<th class="ws-del-col"><span style="font-size:0.8em">けす</span></th></tr></thead><tbody>';
     if (!recs.length) {
       h += '<tr><td class="ws-empty" colspan="' + (cols.length + 2) + '">まだ' + R('記録', 'きろく') + 'がありません</td></tr>';
@@ -365,7 +366,7 @@
   // ctx：かく場所　W,H：大きさ　fsBig：文字の大きさ（書かなければ自動）
   function drawChart(ctx, W, H, fsBig) {
     const c = S.cfg.chart, recs = S.data.records;
-    const xc = colOf(c.x), ycs = c.y.map(colOf);
+    const xc = c.xLabel ? Object.assign({}, colOf(c.x), { label: c.xLabel, unit: '' }) : colOf(c.x), ycs = c.y.map(colOf);
     const fs = fsBig || (W < 400 ? 13 : 15);
     ctx.save();
     ctx.fillStyle = '#fff';
@@ -375,7 +376,8 @@
 
     // 記録をあつめる
     const rows = recs.slice();
-    const allNumX = rows.length && rows.every(r => num(r[c.x]) !== null);
+    // sortBy があるときは「8時」「1時」のような文字なので、数としてならべない
+    const allNumX = !c.sortBy && rows.length && rows.every(r => num(r[c.x]) !== null);
     if (allNumX) rows.sort((a, b) => num(a[c.x]) - num(b[c.x])); // 横じくの小さい順にならべる
     else if (c.sortBy) rows.sort((a, b) => (num(a[c.sortBy]) ?? 0) - (num(b[c.sortBy]) ?? 0)); // 横じくが文字のときは sortBy の順
     const yvals = [];
@@ -405,7 +407,7 @@
     const multi = ycs.length > 1;
     // たてじくの名前（2本以上のときは、単位がみんな同じなら単位だけ書く）
     const sameUnit = ycs.every(yc => yc.unit && yc.unit === ycs[0].unit);
-    const yTitle = c.yLabel || (multi ? (sameUnit ? '（' + ycs[0].unit + '）' : '') : colTitle(ycs[0]));
+    const yTitle = c.yLabel || (multi ? (sameUnit ? '（' + plain(ycs[0].unit) + '）' : '') : colTitle(ycs[0]));
     let tickW = 0;
     for (let v = ys.lo; v <= ys.hi + ys.step / 2; v += ys.step) tickW = Math.max(tickW, ctx.measureText(tickLabel(v, ys)).width);
     const L = 10 + (yTitle ? fs * 1.6 : 0) + tickW + 8;

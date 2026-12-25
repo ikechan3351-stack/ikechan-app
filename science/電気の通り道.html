@@ -718,8 +718,12 @@ function wireAt(bd, pt) {
 }
 // 部品がじっけん台からはみ出さないようにする
 function clampPart(p) {
-  p.x = Math.max(40, Math.min(BW - 40, p.x));
-  p.y = Math.max(40, Math.min(BH - 30, p.y));
+  // たんしも台の中にのこるように、向きに合わせてよはくを決める
+  const o = PARTS[p.type].terms.map(t => toBoard(p, t[1], t[2]));
+  const pad = p.type === 'battery' ? 34 : 20;   // かん電池は、外がわの「＋」「−」の文字の分も
+  const mx = Math.max(40, ...o.map(q => Math.abs(q.x - p.x) + pad)), my = Math.max(...o.map(q => Math.abs(q.y - p.y) + pad));
+  p.x = Math.max(mx, Math.min(BW - mx, p.x));
+  p.y = Math.max(Math.max(40, my), Math.min(BH - Math.max(30, my), p.y));
 }
 
 svg.addEventListener('pointerdown', e => {
@@ -838,6 +842,7 @@ $('btnRot').addEventListener('click', () => {
   const p = S.sel && B().parts.find(q => q.id === S.sel.id);
   if (!p) return;
   p.rot = (p.rot + 90) % 360;
+  clampPart(p);
   render();
 });
 $('btnDel').addEventListener('click', () => {
@@ -851,7 +856,7 @@ $('btnDel').addEventListener('click', () => {
 $('btnHint').addEventListener('click', () => { S.hintOn = !S.hintOn; render(); });
 function resetTab() {
   if (S.tab === 't1') S.boards.t1 = PRESETS.start();
-  else { returnItem(); S.boards.t2 = PRESETS.checker(); }
+  else { returnItem(); S.boards.t2 = PRESETS.checker(); syncTested(); refreshItems(); }
   S.sel = null; S.hintOn = false;
   render();
 }
@@ -924,10 +929,16 @@ function refreshItems() {
     d.querySelector('.mat').innerHTML = (TEACHER || S.tested[it.id] != null) ? '（' + it.matR + '）' : '';
   });
 }
+// 「調べた」しるしを、ワークシートの記録に合わせる
+function syncTested() {
+  S.tested = {};
+  Worksheet.getRecords().forEach(r => { const it = ITEMS.find(x => x.text === r.obj); if (it) S.tested[it.id] = it.cond; });
+}
 function gapPart() { return S.boards.t2.parts.find(p => p.type === 'gap'); }
 function putItem(id) {
   const gp = gapPart();
   if (!gp) return;
+  syncTested();   // ワークシートで記録を消していたら、もういちど記録できるように
   gp.item = id;
   refreshItems();
   render();
@@ -1000,7 +1011,7 @@ function checkRecord() {
 // ===== はじめる =====
 buildItems();
 // 前に調べた物は、ワークシートの記録から「調べた」しるしをつける
-Worksheet.getRecords().forEach(r => { const it = ITEMS.find(x => x.text === r.obj); if (it) S.tested[it.id] = it.cond; });
+syncTested();
 refreshItems();
 setTab('t1');
 window.addEventListener('resize', () => render());
@@ -1010,13 +1021,14 @@ window.addEventListener('resize', () => render());
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
   let finger = null;   // いま動かしている指
+  let kind = '', down = '';   // 動かしている物の種類と、さいごにさわった物の種類（指・ペン・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = down; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') down = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; down = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの手のひらは無視する）
     e.stopImmediatePropagation();
   }, true);
 })();

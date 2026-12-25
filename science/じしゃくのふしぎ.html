@@ -38,7 +38,9 @@
   .tab.active { background: #558b2f; border-color: #558b2f; color: #fff; }
 
   .fig-title { margin: 0 0 4px; font-size: 16px; font-weight: bold; color: #33691e; }
-  canvas.sim { display: block; width: 100%; aspect-ratio: 600 / 360; touch-action: none; border-radius: 8px; }
+  canvas.sim { display: block; width: 100%; aspect-ratio: 600 / 360; touch-action: manipulation; border-radius: 8px; }
+  #cv1, #cv4 { touch-action: none; }   /* 磁石をドラッグする図だけ */
+  #countRow3 .chip { min-width: 44px; }
 
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin-top: 6px; }
   .chip, .go-btn {
@@ -114,6 +116,7 @@
   .meter-word { width: 6.5em; font-weight: bold; color: #00795a; text-align: right; }
 
   @media (max-width: 560px) {
+    #countRow3 .lbl { width: 100%; text-align: center; }   /* 0〜5 のボタンを1行にならべる */
     .tab { font-size: 15px; padding: 4px 8px; }
     .item { width: 76px; min-height: 84px; }
     .item svg { width: 52px; height: 42px; }
@@ -477,6 +480,15 @@ function nearestPoles(A, B) {
   }
   return best;
 }
+// 力の向きと、いちばん近い極が、どちらも同じことを表しているか
+//   'pull'＝引き合う　'push'＝しりぞけ合う　'mix'＝ななめや横向きで、いくつもの極がはたらいていて決めにくい
+function relation(A, B, np) {
+  const f = forceOn(A, B), dx = B.x - A.x, dy = B.y - A.y;
+  const c = (f.x * dx + f.y * dy) / ((Math.hypot(f.x, f.y) * Math.hypot(dx, dy)) || 1);   // 1＝まっすぐ引き合う、−1＝まっすぐしりぞけ合う
+  if (Math.abs(c) < 0.3 || (c > 0) !== (np.a.q !== np.b.q)) return 'mix';
+  return c > 0 ? 'pull' : 'push';
+}
+const NEAR = 190;       // 極と極がこれより近いと「近い」
 function step1() {
   const [A, B] = P1.mags;
   const fA = forceOn(A, B), fB = { x: -fA.x, y: -fA.y };
@@ -509,11 +521,11 @@ function draw1(fA, fB) {
   // 引き合う／しりぞけ合うの判定
   const np = nearestPoles(A, B);
   const toB = { x: B.x - A.x, y: B.y - A.y };
-  const pull = fA.x * toB.x + fA.y * toB.y > 0;     // A が受ける力が B の方を向いていれば「引き合う」
+  const rel = relation(A, B, np), pull = rel === 'pull';
   const fm = Math.hypot(fA.x, fA.y);
-  const near = np.d < 190 && fm > 12;
+  const near = np.d < NEAR && fm > 12;
   const color = pull ? C_PULL : C_PUSH;
-  if (P1.arrows && near) {
+  if (P1.arrows && near && rel !== 'mix') {
     const w = Math.max(4, Math.min(22, Math.sqrt(fm) * 1.15));   // 力が強いほど太い
     // 矢印の長さ（2本が重ならないように、磁石のあいだのきょりでおさえる）
     const len = Math.max(30, Math.min(46 + Math.min(40, w * 2), Math.hypot(toB.x, toB.y) / 2 - 18));
@@ -522,7 +534,7 @@ function draw1(fA, fB) {
       fatArrow(ctx, m.x - ux * 6, m.y - uy * 6 - 36, m.x + ux * len, m.y + uy * len - 36, w, color);
     });
   }
-  if (near) {
+  if (near && rel !== 'mix') {
     const mx = (np.a.x + np.b.x) / 2, my = (np.a.y + np.b.y) / 2;
     label(ctx, pull ? '引き合う！' : 'しりぞけ合う！', mx, my < 110 ? my + 66 : my - 72, color, 22);
   }
@@ -530,7 +542,8 @@ function draw1(fA, fB) {
   const nm = q => q > 0 ? 'N' + R('極', 'きょく') : 'S' + R('極', 'きょく');
   let t;
   if (!near) t = 'はなれていると、力は<ruby>弱<rt>よわ</rt></ruby>い。<ruby>磁石<rt>じしゃく</rt></ruby>を<ruby>近<rt>ちか</rt></ruby>づけてみよう。';
-  else if (np.a.q === np.b.q) t = '<span style="color:' + C_PUSH + '">' + nm(np.a.q) + ' と ' + nm(np.b.q) + '（<ruby>同<rt>おな</rt></ruby>じ<ruby>極<rt>きょく</rt></ruby>）→ しりぞけ合う ⇦ ⇨</span>';
+  else if (rel === 'mix') t = 'いくつもの' + R('極', 'きょく') + 'の力がはたらいているよ。はしとはしを、まっすぐ' + R('向', 'む') + 'かい' + R('合', 'あ') + 'わせてみよう。';
+  else if (rel === 'push') t = '<span style="color:' + C_PUSH + '">' + nm(np.a.q) + ' と ' + nm(np.b.q) + '（<ruby>同<rt>おな</rt></ruby>じ<ruby>極<rt>きょく</rt></ruby>）→ しりぞけ合う ⇦ ⇨</span>';
   else t = '<span style="color:' + C_PULL + '">' + nm(np.a.q) + ' と ' + nm(np.b.q) + '（ちがう<ruby>極<rt>きょく</rt></ruby>）→ 引き合う ⇨ ⇦</span>';
   if (t !== msg1Text) { $('msg1').innerHTML = t; msg1Text = t; }
 }
@@ -570,7 +583,7 @@ const ICON = {
   yen1: '<circle cx="32" cy="26" r="20" fill="#f5f5f5" stroke="#9e9e9e" stroke-width="3"/><text x="32" y="34" font-size="22" font-weight="bold" fill="#757575" text-anchor="middle">1</text>',
   hashi: '<path d="M10 40 L56 10 M14 44 L58 16" stroke="#c99a5b" stroke-width="5" stroke-linecap="round"/>'
 };
-const P2 = { tested: {}, drag: null };
+const P2 = { drag: null };
 const itemEl = {};
 function buildItems() {
   ITEMS.forEach(it => {
@@ -585,9 +598,9 @@ function buildItems() {
   });
 }
 function reset2() {
-  P2.tested = {};
   ITEMS.forEach(it => {
     const el = itemEl[it.id];
+    clearTimeout(el.fallTimer);
     el.className = 'item'; el.removeAttribute('style');
     el.querySelectorAll('.badge, .judge').forEach(b => b.remove());
     el.querySelector('.mat').innerHTML = TEACHER ? '（' + it.matR + '）' : '';   // 先生モードでは、はじめから材料を見せる
@@ -652,8 +665,7 @@ document.addEventListener('pointercancel', endDrag);
 
 // ---- 磁石に近づけたとき ----
 function testItem(it, el, from) {
-  const first = !P2.tested[it.id];
-  P2.tested[it.id] = true;
+  const first = !Worksheet.getRecords().some(r => r.obj === it.text);   // ワークシートにまだ記録がない物だけ記録する
   // 「つく」「つかない」のしるし（形と文字でも区別）
   let badge = el.querySelector('.badge');
   if (!badge) { badge = document.createElement('span'); el.appendChild(badge); }
@@ -671,7 +683,7 @@ function testItem(it, el, from) {
     $('stickN').appendChild(el);
     el.classList.add('fall');
     $('msg2').innerHTML = it.name + 'は、' + R('磁石', 'じしゃく') + 'に <b>つかなかった</b>。（' + it.matR + 'でできている）';
-    setTimeout(() => {
+    el.fallTimer = setTimeout(() => {
       el.classList.remove('fall');
       (from && !from.classList.contains('stick') ? from : $('tray')).appendChild(el);
     }, 950);
@@ -782,7 +794,7 @@ function draw3() {
   ctx.arc(CLIP_X - 22, cy + 11, 4, Math.PI / 2, Math.PI * 1.5);
   ctx.lineTo(CLIP_X + 14, cy + 7);
   ctx.stroke(); ctx.lineCap = 'butt';
-  label(ctx, 'クリップ（鉄）', CLIP_X - 70, cy + 9, '#37474f', 15, 'right');
+  label(ctx, 'クリップ（鉄）', CLIP_X - 70, cy + 16, '#37474f', 15, 'right');
   // 力の矢印：じしゃくが引く力（上向き・太さ＝強さ）と、クリップの重さ（下向き）
   const f = pullOf(gapMM());
   const wPull = 3 + f * 26, wW = 3 + WEIGHT * 26;
@@ -812,15 +824,14 @@ $('reset3').addEventListener('click', () => {
 // =====================================================================
 // ④ 砂鉄のもよう
 // =====================================================================
-const P4 = { mags: [], sel: 0, drag: null, sand: true, preset: 'one', grains: [], t0: 0 };
+const P4 = { mags: [], sel: 0, drag: null, sand: true, grains: [], t0: 0 };
 const PRESET = {
   one: () => [{ x: 300, y: 180, a: 0 }],
   ns:  () => [{ x: 160, y: 180, a: 0 }, { x: 440, y: 180, a: 0 }],          // 左の磁石のN と 右の磁石のS が向かい合う
   nn:  () => [{ x: 160, y: 180, a: 0 }, { x: 440, y: 180, a: Math.PI }]     // N と N が向かい合う
 };
 function setPreset(p) {
-  P4.preset = p; P4.mags = PRESET[p](); P4.sel = 0;
-  document.querySelectorAll('[data-preset]').forEach(x => x.classList.toggle('active', x.dataset.preset === p));
+  P4.mags = PRESET[p](); P4.sel = 0;
   sprinkle();
 }
 // 砂鉄のつぶの位置を、少しずつずらしながら全体にまく
@@ -867,15 +878,27 @@ function draw4() {
   }
   P4.mags.forEach((m, i) => drawMagnet(ctx, m, P4.mags.length > 1 && i === P4.sel));
 }
+let msg4Text = '';
 function updateMsg4() {
+  // 2本のときは、いま向かい合っている極を見て文をえらぶ（動かしたり、回したりしても合うように）
+  let kind = 'one', key = 'one', nA = '', nB = '';
+  if (P4.mags.length > 1) {
+    const [A, B] = P4.mags, np = nearestPoles(A, B), rel = relation(A, B, np);
+    nA = np.a.q > 0 ? 'N' : 'S'; nB = np.b.q > 0 ? 'N' : 'S';
+    kind = np.d > NEAR ? 'far' : { pull: 'ns', push: 'nn', mix: 'mix' }[rel];
+    key = kind === 'ns' ? 'ns' : kind === 'nn' && nA === 'N' ? 'nn' : '';   // ボタンの色も、いまのおき方に合わせる
+  }
+  document.querySelectorAll('[data-preset]').forEach(x => x.classList.toggle('active', x.dataset.preset === key));
   const t = {
     one: R('砂鉄', 'さてつ') + 'は、' + R('磁石', 'じしゃく') + 'の<b>' + R('両', 'りょう') + 'はし（N' + R('極', 'きょく') + 'とS' + R('極', 'きょく') + '）</b>にたくさん' + R('集', 'あつ') + 'まり、N から S へつながるもようになる。',
-    ns: 'N と S のあいだでは、' + R('砂鉄', 'さてつ') + 'が<b>' + R('橋', 'はし') + 'のようにつながる</b>（引き合う）。',
-    nn: 'N と N のあいだでは、' + R('砂鉄', 'さてつ') + 'が<b>おし合うように' + R('外', 'そと') + 'へ曲がる</b>（しりぞけ合う）。'
-  }[P4.preset];
-  $('msg4').innerHTML = t;
+    ns: nA + ' と ' + nB + ' のあいだでは、' + R('砂鉄', 'さてつ') + 'が<b>' + R('橋', 'はし') + 'のようにつながる</b>（引き合う）。',
+    nn: nA + ' と ' + nB + ' のあいだでは、' + R('砂鉄', 'さてつ') + 'が<b>おし合うように' + R('外', 'そと') + 'へ曲がる</b>（しりぞけ合う）。',
+    mix: 'いくつもの' + R('極', 'きょく') + 'の力がはたらいて、もようがまざっている。はしとはしを、まっすぐ' + R('向', 'む') + 'かい' + R('合', 'あ') + 'わせてみよう。',
+    far: 'はなれていると、あいだのもようはうすくなる。' + R('磁石', 'じしゃく') + 'を' + R('近', 'ちか') + 'づけてみよう。'
+  }[kind];
+  if (t !== msg4Text) { $('msg4').innerHTML = t; msg4Text = t; }
 }
-P4.onChange = () => {};
+P4.onChange = updateMsg4;
 makeDraggable($('cv4'), P4);
 document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => { setPreset(b.dataset.preset); updateMsg4(); }));
 $('btnSand').addEventListener('click', e => {
@@ -920,13 +943,14 @@ requestAnimationFrame(frame);
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
   let finger = null;   // いま動かしている指
+  let kind = '', down = '';   // 動かしている物の種類と、さいごにさわった物の種類（指・ペン・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = down; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') down = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; down = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの手のひらは無視する）
     e.stopImmediatePropagation();
   }, true);
 })();
