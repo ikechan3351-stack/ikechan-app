@@ -1013,8 +1013,9 @@ function quizCorrect(Q, el, text = 'せいかい！') {
   sfx.correct(); sparkle(el); cheer(text);
 }
 function quizNext(Q, view) {
+  // さいごの 問題の あとは、番号を すすめない（けっかを とじた あとも 画面の ボタンが つかえる ように）
+  if (Q.i + 1 >= Q.list.length) { showResult(Q); return; }
   Q.i++; Q.tries = 0; Q.done = false; state.input = '';
-  if (Q.i >= Q.list.length) { showResult(Q); return; }
   view.build(); view.update?.();
 }
 function showResult(Q) {
@@ -1103,6 +1104,7 @@ VIEWS.read = {
     const M = state.m2, Q = M.Q, q = Q.list[Q.i], target = toBig(q.d);
     const w = q.dir === 'write';
     if (w && !/^\d+$/.test(text)) return;
+    if (w && /^0\d/.test(text)) { sfx.soft(); say(`${R('数', 'かず')}の いちばん はじめに 0は つけないよ。はじめの 0を けそう`, 'warn'); return; }
     const val = w ? BigInt(text) : parseKanji(text);
     if (val === target) {
       quizCorrect(Q, $('#padBox'));
@@ -1270,6 +1272,8 @@ function genLineQ() {
   do k = rnd(1, nlN(cfg) - 1); while (nlLabeled(cfg, k));
   return { cfg, k, type: Math.random() < 0.6 ? 'read' : 'place' };
 }
+// せまい 画面で 目もりが こまかくて ねらえない ときは、えらんだ あと ◀ ▶ で 1目もりずつ 動かして「決定」に する
+const nlFine = (c) => ($('#nlSvg')?.getBoundingClientRect().width || 999) * 0.88 / nlN(c) < 7;
 function nlSVG(q, M) {
   const c = q.cfg, N = nlN(c), done = M.Q.done;
   let s = `<line class="nl-axis" x1="${NL.X0 - 20}" y1="${NL.Y}" x2="${NL.X1 + 30}" y2="${NL.Y}"/>`;
@@ -1286,7 +1290,7 @@ function nlSVG(q, M) {
   }
   if (q.type === 'place' && M.pick >= 0 && !(done && M.pick === q.k)) {
     const x = nlX(c, M.pick);
-    s += `<g class="nl-pick"><circle cx="${x}" cy="${NL.Y}" r="13"/><text x="${x}" y="${NL.Y + 100}" text-anchor="middle">${bigMixed(nlVal(c, M.pick))}</text></g>`;
+    s += `<g class="nl-pick"><circle cx="${x}" cy="${NL.Y}" r="13"/><text x="${x}" y="${NL.Y + 100}" text-anchor="middle">${M.tent ? 'ここ？' : bigMixed(nlVal(c, M.pick))}</text></g>`;
   }
   s += `<rect class="nl-hit" x="0" y="0" width="${NL.W}" height="${NL.H}" ${q.type === 'place' && !done ? 'data-act="m4tap"' : ''}/>`;
   return `<svg class="nl" id="nlSvg" viewBox="0 0 ${NL.W} ${NL.H}" role="img" aria-label="数直線">${s}</svg>`;
@@ -1296,7 +1300,7 @@ VIEWS.line = {
   locked: () => state.m4.Q.done || state.m4.phase !== 'value',
   build() {
     const M = state.m4, Q = M.Q, q = Q.list[Q.i], c = q.cfg;
-    M.pick = -1; M.wrongStep = null;
+    M.pick = -1; M.wrongStep = null; M.tent = false;
     M.phase = q.type === 'read' ? 'step' : 'place';
     const lo = bigMixed(c.start), hi = bigMixed(nlVal(c, nlN(c)));
     $('#stage').innerHTML = `
@@ -1322,7 +1326,8 @@ VIEWS.line = {
       renderPad();
     } else if (M.phase === 'place') {
       say(`${bigMixedR(nlVal(c, q.k))}は どこ？ ${R('数直線', 'すうちょくせん')}の 目もりを タップしよう`);
-      ask.innerHTML = `<p class="qlead">「${bigMixedR(nlVal(c, q.k))}」の 目もりを タップ</p>`;
+      ask.innerHTML = `<p class="qlead">「${bigMixedR(nlVal(c, q.k))}」の 目もりを タップ</p>`
+        + (nlFine(c) ? `<div class="btn-row"><button class="act-btn" data-act="m4nudge" data-v="-1" aria-label="1目もり 左へ" ${M.tent ? '' : 'disabled'}>◀</button><button class="act-btn" data-act="m4nudge" data-v="1" aria-label="1目もり 右へ" ${M.tent ? '' : 'disabled'}>▶</button><button class="act-btn b-main" data-act="m4fix" ${M.tent ? '' : 'disabled'}>ここに 決定</button></div>` : '');
     } else ask.innerHTML = `<p class="box-note">1目もりは ${bigMixedR(step)}。${R('大', 'おお')}きい 目もり（${bigMixedR(c.big)}）の ${R('間', 'あいだ')}が ${c.sub}こに 分かれて いるよ</p>`;
   },
   answer(text) {
@@ -1363,6 +1368,22 @@ Object.assign(ACTS, {
     const x = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()).x;
     const k = Math.max(0, Math.min(nlN(c), Math.round((x - NL.X0) / (NL.X1 - NL.X0) * nlN(c))));
     M.pick = k; sfx.tap();
+    if (nlFine(c)) {
+      M.tent = true; VIEWS.line.drawAsk();
+      say(`◀ ▶ で 1目もりずつ 動かせるよ。よければ「ここに 決定」を おそう`);
+      return;
+    }
+    ACTS.m4judge(k);
+  },
+  m4nudge: (b) => {
+    const M = state.m4, Q = M.Q, c = Q.list[Q.i].cfg;
+    if (Q.done || !M.tent) return;
+    M.pick = Math.max(0, Math.min(nlN(c), M.pick + +b.dataset.v)); sfx.tick();
+    VIEWS.line.drawAsk();
+  },
+  m4fix: () => { const M = state.m4; if (!M.Q.done && M.tent) { M.tent = false; ACTS.m4judge(M.pick); } },
+  m4judge: (k) => {
+    const M = state.m4, Q = M.Q, q = Q.list[Q.i], c = q.cfg;
     if (k === q.k) { VIEWS.line.finish(true); return; }
     Q.tries++; sfx.soft();
     if (Q.tries >= 2) { VIEWS.line.finish(false); return; }

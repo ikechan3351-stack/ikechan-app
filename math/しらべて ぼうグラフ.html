@@ -1013,6 +1013,7 @@ VIEWS.draw = {
     const M = state.m2;
     $('#m2Step').innerHTML = `${M.step}${uH(M.unit)}`;
     drawGraph($('#gDraw'), m2Opt());
+    $('#gDraw').style.touchAction = M.phase === 'draw' ? '' : 'pan-y';   // ぼうを のばす ときだけ ページを とめる
     const unitH = uH(M.unit);
     let side = `<h3><span>📋 ${HYOU}を ${MI}て かこう</span></h3>
       <table class="tbl"><caption>${esc(M.title)}</caption><thead><tr><th>しゅるい</th><th>${M.unit === '人' ? NINZUU : KAZU}（${unitH}）</th></tr></thead><tbody>
@@ -1388,7 +1389,7 @@ VIEWS.scale = {
           ? `<div class="btn-row"><button class="act-btn" data-act="m4pick" data-v="${s}">👆 これが ${MI}やすい</button></div>`
           : `<p class="cmt ${j.k}">${M.pick === s ? '👆 ' : ''}${j.t}</p>`;
       });
-      if (d.fallback) say(`クラスの データが まだ ないので、れいを ${MI}せて います`, 'warn');
+      if (d.fallback && M.pick == null) say(`クラスの データが まだ ないので、れいを ${MI}せて います`, 'warn');
     }
   },
 };
@@ -1714,8 +1715,12 @@ document.addEventListener('input', (e) => {
   render();
 });
 document.addEventListener('change', (e) => {
-  // 名前を かえて 色・模様が かわった ときの ために、さいごに 入力らんも かきなおす
-  if (state.mode === 'teacher' && e.target.dataset.ename != null) renderEditor();
+  // 名前を かえて 色・模様が かわった ときの ために、その行の 色見本だけ かきなおす
+  // （入力らんを ぜんぶ 作りなおすと、つぎに おした ボタンが きかなく なる）
+  if (state.mode === 'teacher' && e.target.dataset.ename != null) {
+    const it = settings.survey.items[+e.target.dataset.ename], sw = e.target.closest('.ed-row')?.firstElementChild;
+    if (it && sw) sw.outerHTML = swatch(it);
+  }
 });
 $$('.mode-btn').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
 
@@ -1787,14 +1792,16 @@ setMode('survey');
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '';   // いま動かしている指と、その しゅるい（指・ペン・マウス）
+  const kinds = {};
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = kinds[id]; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    if (type === 'pointerdown') kinds[e.pointerId] = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; return; }   // 前の指は もう はなれている
     e.stopImmediatePropagation();
   }, true);
 })();

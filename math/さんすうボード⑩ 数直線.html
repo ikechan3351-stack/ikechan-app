@@ -75,7 +75,7 @@
               font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif; }
   .teacher-only { display: none !important; }
   body.teacher .teacher-only { display: inline-flex !important; }
-  .txtpanel { width: min(720px, 94vw); text-align: left; padding: 20px 24px; }
+  .txtpanel { width: min(720px, 94vw); text-align: left; padding: 20px 24px; max-height: 94vh; overflow-y: auto; }
   .txtpanel h2 { margin: 0 0 8px; font-size: 1.1rem; color: var(--accent-dark); }
   .txtpanel textarea { width: 100%; font-size: 1.5rem; font-weight: bold; padding: 10px; border: 3px solid var(--soft);
                        border-radius: 12px; font-family: inherit; resize: vertical; user-select: text; -webkit-user-select: text; }
@@ -209,6 +209,7 @@
   @media (max-width: 900px) {
     .main { flex-direction: column; }
     .toolbox { width: auto; display: flex; overflow-x: auto; overflow-y: hidden; flex: none; height: 150px; align-items: stretch; touch-action: pan-x; }
+    .tb-item { touch-action: pan-x; }   /* よこに すべらせると スクロール、下へ ひくと 道具を 出せる */
     .tb-item { flex: none; min-width: 110px; }
     .toolbox .label, .toolbox .tbhint { display: none; }
     .toolbox .tabs { flex: none; flex-direction: column; width: 96px; margin: 0; }
@@ -342,7 +343,7 @@
 <div class="dialog-bg" role="dialog" aria-modal="true" id="teacherBg" hidden>
   <div class="dialog">
     <p>先生モードに しますか？</p>
-    <p style="font-size:1rem;font-weight:bold;color:#5c6bc0;margin:-8px 0 18px">先生用の ボタン（📝もんだい・💾くばる）が でます。<br>いまの ボードは そのまま つづきます。</p>
+    <p style="font-size:1rem;font-weight:bold;color:#5c6bc0;margin:-8px 0 18px">先生用の ボタン（📝もんだい・💾くばる）が でます。<br>いまの ボードは そのまま つづきます。<span id="teacherImgNote" hidden><br>（はいけいの がぞうは きえます）</span></p>
     <button class="btn yes" id="teacherYes">先生モードに する</button>
     <button class="btn" id="teacherNo">やめる</button>
   </div>
@@ -723,7 +724,7 @@ function spanAuto(it) {
   // 白紙：ふだの 数の ひき算（分母を そろえて やくぶん）
   let n = b.n * a.d - a.n * b.d, d = a.d * b.d;
   const g = gcd(n, d); n /= g; d /= g;
-  const s = sign && n ? (sign > 0 ? '+' : MINUS) : '';
+  const s = sign && n ? (sign * n > 0 ? '+' : MINUS) : '';   // おわりの 数 − はじめの 数（右の ふだが 小さい ときは 右むきでも −）
   if (d === 1) return { sign: s, whole: String(Math.abs(n)) };
   if ((a.dec || b.dec) && 10 ** 4 % d === 0) { const k = 10 ** 4 / d; return { sign: s, whole: decStr(Math.abs(n) * k, 10 ** 4) }; }
   return { sign: s, whole: '', fn: Math.abs(n), fd: d };
@@ -1016,8 +1017,16 @@ function withAttached(L, fn) {
     if (o.type === 'pin') return { o, i0: idx(pinTip(o).x) };
     return { o, i0: idx(tagTip(o).x) };
   });
+  const g0 = L.g, n0 = L.n;
   fn();
+  if (LOW && L.s < 0) L.s = 0;   // ていがくねんは 0より 小さい 数を 出さない
   const maxN = Math.floor((W - PAD * 2) / L.g);
+  // はばを ひろげると のっている ものが 右に はみ出す ときは、ひろげない
+  if (L.g > g0 && att.some(a => Math.max(a.i0, a.i1 ?? a.i0) > maxN + 0.01)) {
+    L.g = g0; L.n = n0;
+    toast('のって いる ものが はみ出すので、これ以上 ひろげられないよ');
+    return false;
+  }
   if (L.n > maxN) L.n = maxN;
   clampItem(L);
   const X = i => L.x + PAD + i * L.g;
@@ -1143,7 +1152,7 @@ function renderSel() {
   if (it.type === 'nline') {
     btn('⚙️ めもり', '1めもりの 大きさ・はじめの 数・数の 見せかたを かえる', () => openLineDlg(it));
     if (!it.open) {
-      btn('◀', 'はじめの 数を へらす', () => lineChange(it, () => { it.s -= 1; }));
+      btn('◀', 'はじめの 数を へらす', () => { if (LOW && it.s <= 0) { toast('0より 小さくは できないよ'); return; } lineChange(it, () => { it.s -= 1; }); });
       btn('▶', 'はじめの 数を ふやす', () => lineChange(it, () => { it.s += 1; }));
     }
     btn('🔍−', 'めもりの はばを せまく', () => lineChange(it, () => { const i = GAPS.indexOf(gapNear(it.g)); it.g = GAPS[Math.max(0, i - 1)]; }));
@@ -1176,8 +1185,9 @@ function renderSel() {
 }
 const gapNear = g => GAPS.reduce((a, b) => Math.abs(b - g) < Math.abs(a - g) ? b : a);
 function lineChange(L, fn) {
-  pushUndo(snapshot());
-  withAttached(L, fn);
+  const snap = snapshot();
+  if (withAttached(L, fn) === false) return;
+  pushUndo(snap);
   renderSel();
 }
 function change(it, fn) {
@@ -1224,7 +1234,32 @@ function nextSpan(it) {
 
 /* =========================== もどる・やりなおす =========================== */
 const undoStack = [], redoStack = [];
-function snapshot() { return { items: JSON.parse(JSON.stringify(items)), strokes: strokes.map(s => ({ color: s.color, pts: s.pts.slice() })) }; }
+// だれかが うごかして いる 途中の もの → つかむ 前の すがた（id → もとの データ）。
+// 記録は いつも「つかむ 前」で とる（2人で 同時に 動かしても、もどる が 1人ぶんずつ 正しく もどる）
+function liveOrigins() {
+  const org = new Map();
+  for (const d of [...drags.values()]) for (const it of [d.it, ...(d.carry || []).map(c => c.it)]) {
+    const o = d.snap.items.find(i => i.id === it.id);
+    if (o) org.set(it.id, o);
+  }
+  return org;
+}
+function settledStrokes() {
+  const live = [...drawing.values()].map(d => d.stroke);   // かきかけの 線は 入れない
+  return strokes.filter(s => !live.includes(s)).map(s => ({ color: s.color, pts: s.pts.slice() }));
+}
+function putBack(org) {
+  for (const it of items) {
+    const o = org.get(it.id);
+    if (!o) continue;
+    for (const k in it) if (!(k in o)) delete it[k];
+    Object.assign(it, JSON.parse(JSON.stringify(o)));
+    draw(it);
+  }
+}
+function snapshot() { const org = liveOrigins(); return { items: JSON.parse(JSON.stringify(items.map(i => org.get(i.id) || i))), strokes: settledStrokes() }; }
+// はいけいも 入れた 記録に する（ひらく・はじめに の ときだけ つかう）
+function withBg(snap) { snap.bg = { ...bg }; snap.vis = { ...vis }; return snap; }
 function pushUndo(snap) {
   scheduleSave();
   undoStack.push(snap);
@@ -1234,6 +1269,7 @@ function pushUndo(snap) {
 }
 function restore(snap) {
   scheduleSave();
+  if (snap.bg) { Object.assign(bg, snap.bg); Object.assign(vis, snap.vis); redrawBg(); }   // ひらく 前の はいけい・ひょうじ に もどす
   items = JSON.parse(JSON.stringify(snap.items));
   strokes = snap.strokes.map(s => ({ color: s.color, pts: s.pts.slice() }));
   zTop = items.reduce((m, i) => Math.max(m, i.z), 1);
@@ -1242,6 +1278,8 @@ function restore(snap) {
   updateButtons();
 }
 function dropGestures() {
+  const org = liveOrigins();
+  for (const d of drags.values()) if (d.el) d.el.classList.remove('lift');
   drags.clear();
   if (drawing.size) {
     const live = [...drawing.values()].map(d => d.stroke);
@@ -1250,9 +1288,22 @@ function dropGestures() {
   }
   toolbox.classList.remove('drop-ok');
   showGuide(null);
+  putBack(org);   // 途中の ものは つかむ 前に もどす
 }
-function undo() { if (!undoStack.length) return; dropGestures(); redoStack.push(snapshot()); restore(undoStack.pop()); }
-function redo() { if (!redoStack.length) return; dropGestures(); undoStack.push(snapshot()); restore(redoStack.pop()); }
+function undo() {
+  if (!undoStack.length) return;
+  dropGestures();
+  const to = undoStack.pop();
+  redoStack.push(to.bg ? withBg(snapshot()) : snapshot());   // はいけいごと もどす ときは、もう一方にも はいけいを おぼえる
+  restore(to);
+}
+function redo() {
+  if (!redoStack.length) return;
+  dropGestures();
+  const to = redoStack.pop();
+  undoStack.push(to.bg ? withBg(snapshot()) : snapshot());   // はいけいごと もどす ときは、もう一方にも はいけいを おぼえる
+  restore(to);
+}
 function updateButtons() { $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length; }
 
 /* =========================== ドラッグ（部品・つまみ） =========================== */
@@ -1348,10 +1399,11 @@ function dragHandle(d, p) {
 function endDrag(e) {
   const d = drags.get(e.pointerId);
   if (!d) return;
+  d.snap = snapshot();   // ほかの 人が 先に おいた ぶんも 入れて 記録する
   drags.delete(e.pointerId);
   showGuide(null);
   if (d.kind === 'handle') {
-    if (e.type === 'pointercancel') { restore(d.snap); return; }
+    if (e.type === 'pointercancel') { putBack(new Map(d.snap.items.filter(i => i.id === d.it.id).map(i => [i.id, i]))); redrawDeps(); renderSel(); return; }   // つかんだ ものだけ もどす（ほかの 人の 操作は そのまま）
     draw(d.it);
     redrawDeps();
     if (d.moved) pushUndo(d.snap);
@@ -1606,7 +1658,7 @@ function renderLineDlg() {
     const b = document.createElement('button');
     b.className = 'btn' + (on ? ' on' : '');
     b.innerHTML = html; if (title) b.title = title;
-    b.onclick = () => { lineDlg.changed = true; withAttached(L, fn); renderLineDlg(); renderSel(); scheduleSave(); };
+    b.onclick = () => { if (withAttached(L, fn) !== false) lineDlg.changed = true; renderLineDlg(); renderSel(); scheduleSave(); };
     r.appendChild(b);
   };
   const val = (r, html) => { const s = document.createElement('span'); s.className = 'val'; s.innerHTML = html; r.appendChild(s); };
@@ -1767,6 +1819,7 @@ ink.addEventListener('pointermove', e => {
 function endDraw(e) {
   const d = drawing.get(e.pointerId);
   if (!d) return;
+  d.snap = snapshot();
   drawing.delete(e.pointerId);
   if (e.type === 'pointercancel') strokes = strokes.filter(s => s !== d.stroke);
   else pushUndo(d.snap);
@@ -1938,7 +1991,7 @@ function stateData() {
     v: 1,
     b: [bg.kind === 'image' ? 'plain' : bg.kind, bg.grid, bg.note, bg.color],
     e: [vis.line ? 1 : 0, vis.span ? 1 : 0, vis.pin ? 1 : 0],
-    i: items.map(it => {
+    i: [...items].sort((a, b) => a.z - b.z).map(it => {
       const o = { ...it, x: r(it.x), y: r(it.y) };
       if (o.w !== undefined) o.w = r(o.w);
       delete o.id; delete o.z;
@@ -2015,7 +2068,7 @@ function applyState(data) {
   redrawBg();
 }
 let startState = null;
-$('resetStart').onclick = () => { if (!startState) return; pushUndo(snapshot()); restore(startState); };
+$('resetStart').onclick = () => { if (!startState) return; dropGestures(); pushUndo(withBg(snapshot())); restore(startState); };
 
 /* =========================== くばる がぞう（PNG の 中に 盤面を 入れる） =========================== */
 const PNG_KEY = 'sansuset10-board';
@@ -2090,11 +2143,11 @@ async function openBoardFile(file) {
     data = null;
   }
   if (!data) { toast('この がぞうには ボードが 入っていません。はいけいに するときは「🖼はいけい」から えらんでね'); return; }
-  pushUndo(snapshot());
+  pushUndo(withBg(snapshot()));   // はいけいも いっしょに おぼえる（「もどる」で ひらく 前に もどせる）
   bg.img = null;
   if (bg.kind === 'image') bg.kind = 'plain';
   applyState(data);
-  startState = snapshot();
+  startState = withBg(snapshot());
   $('resetStart').hidden = false;
   toast('📂 もんだいを ひらいたよ');
 }
@@ -2185,12 +2238,12 @@ function saveNow() {
   if (!saveDirty || !$('resumeBg').hidden) return;
   try {
     const d = stateData();
-    if (!d.i.length && !d.s.length) localStorage.removeItem(SAVE_KEY);
+    if (!d.i.length && !d.s.length && !leaving) localStorage.removeItem(SAVE_KEY);
     else localStorage.setItem(SAVE_KEY, JSON.stringify({ ...d, at: Date.now() }));
   } catch (_) {}
 }
-function loadSaved() {
-  try { const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); return d && Array.isArray(d.i) && Array.isArray(d.s) && (d.i.length || d.s.length) ? d : null; }
+function loadSaved(empty) {   // empty：なにも おいて いない ボードも よむ（先生モードの きりかえ。はいけいを のこす）
+  try { const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); return d && Array.isArray(d.i) && Array.isArray(d.s) && (empty || d.i.length || d.s.length) ? d : null; }
   catch (_) { return null; }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
@@ -2207,6 +2260,7 @@ const SWITCH_KEY = SAVE_KEY + '-switch';
 let leaving = false;
 function switchTeacher(on) {
   try { dropGestures(); } catch (_) {}
+  leaving = true;   // なにも おいて いなくても、はいけいを ほぞんする
   saveDirty = true; saveNow();
   try { sessionStorage.setItem(SWITCH_KEY, '1'); } catch (_) {}
   const p = new URLSearchParams(location.search);
@@ -2217,13 +2271,13 @@ function switchTeacher(on) {
 }
 $('teacherLbl').textContent = TEACHER ? 'せんせい おわる' : 'せんせい';
 $('teacherBtn').classList.toggle('on', TEACHER);
-$('teacherBtn').onclick = () => { if (TEACHER) switchTeacher(false); else $('teacherBg').hidden = false; };
+$('teacherBtn').onclick = () => { if (TEACHER) switchTeacher(false); else { $('teacherImgNote').hidden = bg.kind !== 'image'; $('teacherBg').hidden = false; } };
 $('teacherNo').onclick = () => { $('teacherBg').hidden = true; };
 $('teacherYes').onclick = () => { $('teacherBg').hidden = true; switchTeacher(true); };
 let switched = false;
 try { switched = sessionStorage.getItem(SWITCH_KEY) === '1'; sessionStorage.removeItem(SWITCH_KEY); } catch (_) {}
 if (switched) {
-  const d = loadSaved();
+  const d = loadSaved(true);
   if (d) applyState(d);
 } else {
   const sv = loadSaved();
@@ -2254,6 +2308,17 @@ if (switched) {
   const all = () => { for (const pid of new Set([...tbDrags.keys(), ...drags.keys(), ...drawing.keys()])) endAll(pid, 'pointercancel'); };
   window.addEventListener('blur', all);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') all(); });
+})();
+
+/* =========================== 画面を ひらいた タップが、その 画面の ボタンに あたらない ように =========================== */
+// 指を はなした ときに 画面（かずを かく など）を ひらくと、おなじ タップの クリックが ひらいた 画面に とどいて しまう。
+// 画面の 中で おし はじめた クリックだけを うけとる（キーボードの クリックは detail が 0 なので そのまま）。
+(() => {
+  let inDlg = false;
+  document.addEventListener('pointerdown', e => { inDlg = !!e.target.closest('.dialog-bg'); }, true);
+  document.addEventListener('click', e => {
+    if (e.detail > 0 && !inDlg && e.target.closest('.dialog-bg')) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
 })();
 </script>
 </body>

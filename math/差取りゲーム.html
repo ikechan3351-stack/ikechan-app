@@ -282,6 +282,7 @@
           inp.disabled = k > state.cur;
         }
         inp.addEventListener('input', onInput);
+        inp.addEventListener('compositionend', onInput);
         inp.addEventListener('keydown', onKey);
         inp.addEventListener('blur', onBlur);
         plane.appendChild(inp);
@@ -325,16 +326,24 @@
 
   function onInput(e) {
     const inp = e.target;
-    inp.value = inp.value.replace(/[^0-9]/g, '');
+    if (e.isComposing) return;   // 日本語入力で 変換しているあいだは まつ
+    const half = inp.value.normalize('NFKC').replace(/[^0-9]/g, '');   // 全角の数字は 半角に直す
+    if (inp.value !== half) inp.value = half;
     inp.classList.remove('wrong');
     if (state.mode !== 'play' || isFixed(inp)) return;
     const k = +inp.dataset.k, i = +inp.dataset.i;
     if (k === 0) return;
-    if (inp.value !== '' && +inp.value === state.values[k][i]) { fixCell(inp, k, i); focusNext(); }
+    if (inp.value === '' || +inp.value !== state.values[k][i]) return;
+    const fix = () => { fixCell(inp, k, i); focusNext(); };
+    if (inp.value.length >= 2) { fix(); return; }
+    // 1けたのときは、つづきの数字（「1」のあとの「2」など）を打つかもしれないので すこし待つ
+    const v = inp.value;
+    clearTimeout(inp.fixTimer);
+    inp.fixTimer = setTimeout(() => { if (inp.isConnected && !isFixed(inp) && inp.value === v) fix(); }, 600);
   }
 
   function onKey(e) {
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
     judgeOrShake(e.target);
     focusNext();
@@ -350,7 +359,8 @@
     inp.classList.remove('wrong');
     void inp.offsetWidth;
     inp.classList.add('wrong');
-    setTimeout(() => { if (!isFixed(inp)) { inp.value = ''; inp.classList.remove('wrong'); } }, 500);
+    const v = inp.value;   // 消えるまえに 打ちなおした数は のこす
+    setTimeout(() => { if (!isFixed(inp) && inp.value === v) { inp.value = ''; inp.classList.remove('wrong'); } }, 500);
   }
 
   function nextEmpty() {

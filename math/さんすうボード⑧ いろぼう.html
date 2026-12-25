@@ -119,7 +119,7 @@
   @media (max-width: 760px) {
     .main { flex-direction: column; }
     .toolbox { width: auto; height: 120px; flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
-    .toolbox .tbhint, .toolbox .label, h1 small, .back-link { display: none; }
+    .toolbox .tbhint, .toolbox .label, h1 small { display: none; }
     body { gap: 4px; padding: 4px; }
     .topbar, .subbar { gap: 3px; }
     .btn, .subbar .btn { min-height: 40px; min-width: 40px; font-size: 0.8rem; padding: 2px 5px; }
@@ -218,7 +218,7 @@ let nextId = 1;
 let U = 40;           // 1マスの 大きさ（px）
 
 const stage = $('stage'), pieces = $('pieces'), bgc = $('bgc'), ink = $('ink');
-const isLight = r => !r.c && LIGHT[r.len];
+const isLight = r => !r.c && !!LIGHT[r.len];
 const colorOf = r => r.c ? COLORS.c : COLORS[r.len];
 
 /* =========================== かずの あらわし方 =========================== */
@@ -264,6 +264,10 @@ function styleRod(el, r, unit) {
   el.innerHTML = ticks + `<span class="lab" style="font-size:${fs}px">${labelHTML(val)}</span>`;
 }
 
+// 見せる 場所：画面の むきが かわって ボードの 外に なる ぼうは、見える ところに よせて 見せる（もとの 場所は かえない）
+const cols = () => Math.floor(stage.clientWidth / U), rows = () => Math.floor(stage.clientHeight / U);
+function shownPos(r) { const c = { ...r }; clampRod(c); return { x: c.x, y: c.y }; }
+
 function render() {
   pieces.innerHTML = '';
   for (const r of rods) {
@@ -271,12 +275,14 @@ function render() {
     el.className = 'rod onboard';
     el.dataset.id = r.id;
     styleRod(el, r, U);
-    el.style.left = r.x * U + 'px'; el.style.top = r.y * U + 'px';
+    const at = shownPos(r);
+    el.style.left = at.x * U + 'px'; el.style.top = at.y * U + 'px';
     if (r.c) {
       const h = document.createElement('div');
       h.className = 'handle'; h.textContent = r.v ? '↕' : '↔';
-      if (r.v) { h.style.left = (U / 2 - 15) + 'px'; h.style.bottom = '-17px'; }
-      else { h.style.top = (U / 2 - 15) + 'px'; h.style.right = '-17px'; }
+      const over = r.v ? at.y + r.len - rows() : at.x + r.len - cols();   // はしまで のびた ときは ○を 内がわに おく
+      if (r.v) { h.style.left = (U / 2 - 15) + 'px'; h.style.bottom = over >= 0 ? over * U + 2 + 'px' : '-17px'; }
+      else { h.style.top = (U / 2 - 15) + 'px'; h.style.right = over >= 0 ? over * U + 2 + 'px' : '-17px'; }
       el.appendChild(h);
     }
     pieces.appendChild(el);
@@ -341,8 +347,8 @@ function restore(s) { const d = JSON.parse(s); rods = d.rods; strokes = d.stroke
 function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 80) undoStack.shift(); redoStack.length = 0; updateButtons(); }
 function updateButtons() { $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length; }
 function changed() { updateButtons(); scheduleSave(); }
-$('undo').onclick = () => { if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); changed(); };
-$('redo').onclick = () => { if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); changed(); };
+$('undo').onclick = () => { if (drag || cur || !undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); changed(); };
+$('redo').onclick = () => { if (drag || cur || !redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); changed(); };
 document.addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey)) return;
   if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); $('undo').click(); }
@@ -359,24 +365,50 @@ function overTrash(e) { const b = $('trash').getBoundingClientRect(); return e.c
 const toTrash = e => overToolbox(e) || overTrash(e);
 function overStage(e) { const b = stage.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom; }
 function clampRod(r) {
-  const cols = Math.floor(stage.clientWidth / U), rows = Math.floor(stage.clientHeight / U);
   const w = r.v ? 1 : r.len, h = r.v ? r.len : 1;
-  r.x = Math.max(0, Math.min(r.x, cols - w)); r.y = Math.max(0, Math.min(r.y, rows - h));
+  r.x = Math.max(0, Math.min(r.x, cols() - w)); r.y = Math.max(0, Math.min(r.y, rows() - h));
+}
+// おなじ 場所に おなじ ぼうが ぴったり かさなって いるか（かずが 少なく 見えて しまう）
+const sameSpot = (r, except) => rods.some(o => o !== r && o !== except && o.len === r.len && !!o.v === !!r.v && shownPos(o).x === r.x && shownPos(o).y === r.y);
+// ぴったり かさなる ときは、ずらして おく
+function avoidSame(r) {
+  clampRod(r);
+  if (!sameSpot(r)) return;
+  const x0 = r.x, y0 = r.y, w = r.v ? 1 : r.len, h = r.v ? r.len : 1;
+  const spots = [];
+  for (let y = 0; y <= rows() - h; y++) for (let x = 0; x <= cols() - w; x++) spots.push({ x, y });
+  spots.sort((a, b) => Math.hypot(a.x - x0, a.y - y0) - Math.hypot(b.x - x0, b.y - y0));
+  for (const p of spots) { r.x = p.x; r.y = p.y; if (!sameSpot(r)) return; }
+  r.x = x0; r.y = y0;
 }
 // あいている ところを 上から さがす（タップで おいたとき）
 function freeSpot(len) {
-  const cols = Math.floor(stage.clientWidth / U), rows = Math.floor(stage.clientHeight / U);
   const busy = (x, y) => rods.some(r => {
-    const w = r.v ? 1 : r.len, h = r.v ? r.len : 1;
-    return y >= r.y && y < r.y + h && x < r.x + w && x + len > r.x;
+    const w = r.v ? 1 : r.len, h = r.v ? r.len : 1, at = shownPos(r);
+    return y >= at.y && y < at.y + h && x < at.x + w && x + len > at.x;
   });
-  for (let y = 1; y < rows - 1; y++) for (let x = 1; x + len < cols; x++) if (!busy(x, y)) return { x, y };
+  for (let y = 1; y < rows() - 1; y++) for (let x = 1; x + len < cols(); x++) if (!busy(x, y)) return { x, y };
   return { x: 1, y: 1 };
 }
 
 let drag = null;   // いま うごかしている もの
+// うごかすのは 1本の 指だけ。とちゅうで やめる（もとに もどす）
+function cancelDrag() {
+  const d = drag; if (!d) return;
+  drag = null; clearTimeout(d.lp);
+  if (d.kind === 'new') d.el.remove();
+  $('toolbox').classList.remove('drop-ok'); $('trash').classList.remove('hot');
+  if (d.kind === 'resize') restore(d.before); else render();
+}
+// はなした しらせが とどかず、のこって いる とき（おなじ 指・マウスで また おした）は 先に おわらせる
+window.addEventListener('pointerdown', e => {
+  const stale = (pid, type) => e.pointerId === pid || (e.isPrimary && e.pointerType === type);
+  if (drag && stale(drag.pid, drag.pt)) cancelDrag();
+  if (cur && stale(curPid, curType)) endInk({ pointerId: curPid });
+}, true);
+window.addEventListener('blur', cancelDrag);
 function startFromToolbox(e, k) {
-  if (e.button > 0) return;
+  if (e.button > 0 || drag) return;
   e.preventDefault();
   const len = k === 'c' ? 4 : k;
   const el = document.createElement('div');
@@ -385,25 +417,25 @@ function startFromToolbox(e, k) {
   styleRod(el, r, U);
   el.style.position = 'fixed'; el.style.left = '-999px';
   document.body.appendChild(el);
-  drag = { kind: 'new', r, el, sx: e.clientX, sy: e.clientY, moved: false, pid: e.pointerId };
+  drag = { kind: 'new', r, el, sx: e.clientX, sy: e.clientY, moved: false, pid: e.pointerId, pt: e.pointerType };
 }
 pieces.addEventListener('pointerdown', e => {
-  if (document.body.classList.contains('drawing') || e.button > 0) return;
+  if (document.body.classList.contains('drawing') || e.button > 0 || drag) return;
   const el = e.target.closest('.rod'); if (!el) return;
   e.preventDefault();
   const r = rods.find(o => o.id == el.dataset.id); if (!r) return;
-  const p = stagePt(e);
+  const p = stagePt(e), at = shownPos(r);
   if (e.target.classList.contains('handle')) {
-    drag = { kind: 'resize', r, el, before: snapshot(), pid: e.pointerId };
+    drag = { kind: 'resize', r, el, before: snapshot(), pid: e.pointerId, pt: e.pointerType };
     return;
   }
-  drag = { kind: 'move', r, el, sx: e.clientX, sy: e.clientY, ox: p.x - r.x * U, oy: p.y - r.y * U, moved: false, before: snapshot(), pid: e.pointerId };
+  drag = { kind: 'move', r, el, sx: e.clientX, sy: e.clientY, ox: p.x - at.x * U, oy: p.y - at.y * U, moved: false, before: snapshot(), pid: e.pointerId, pt: e.pointerType };
   drag.lp = setTimeout(() => {
     if (!drag || drag.moved) return;
     pushUndo();
-    const copy = { ...r, id: nextId++ };
+    const copy = { ...r, ...at, id: nextId++ };
     if (r.v) copy.x += 1; else copy.y += 1;
-    clampRod(copy);
+    avoidSame(copy);
     rods.push(copy);
     drag = null; render(); changed(); toast('📋 コピーしたよ');
   }, 600);
@@ -411,10 +443,10 @@ pieces.addEventListener('pointerdown', e => {
 window.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.pid) return;
   if (drag.kind === 'resize') {
-    const p = stagePt(e), r = drag.r;
-    const d = r.v ? p.y - r.y * U : p.x - r.x * U;
-    const len = Math.max(1, Math.min(MAX_LEN, Math.round(d / U)));
-    if (len !== r.len) { r.len = len; clampRod(r); render(); drag.el = pieces.querySelector(`[data-id="${r.id}"]`); }
+    const p = stagePt(e), r = drag.r, at = shownPos(r);
+    const d = r.v ? p.y - at.y * U : p.x - at.x * U;
+    const len = Math.max(1, Math.min(MAX_LEN, r.v ? rows() - at.y : cols() - at.x, Math.round(d / U)));   // ボードに 入る 長さまで
+    if (len !== r.len) { r.len = len; r.x = at.x; r.y = at.y; render(); drag.el = pieces.querySelector(`[data-id="${r.id}"]`); }
     return;
   }
   if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
@@ -440,7 +472,7 @@ function endDrag(e) {
   if (d.kind === 'new') {
     d.el.remove();
     if (!d.moved) {                       // タップ → あいている ところに おく
-      pushUndo(); Object.assign(d.r, freeSpot(d.r.len)); rods.push(d.r); render(); changed(); return;
+      pushUndo(); Object.assign(d.r, freeSpot(d.r.len)); avoidSame(d.r); rods.push(d.r); render(); changed(); return;
     }
     if (!overStage(e) || overTrash(e)) return;
     const p = stagePt(e);
@@ -452,8 +484,9 @@ function endDrag(e) {
   // ボードの 上の ぼう
   const r = d.r;
   if (!d.moved) {                         // タップ → たて・よこ
+    if (r.len > (r.v ? cols() : rows())) { toast('ボードに 入らないので まわせないよ'); return; }
     undoStack.push(d.before); redoStack.length = 0;
-    r.v = !r.v; clampRod(r); render(); changed(); return;
+    Object.assign(r, shownPos(r)); r.v = !r.v; clampRod(r); render(); changed(); return;
   }
   undoStack.push(d.before); redoStack.length = 0;
   if (toTrash(e)) { rods = rods.filter(o => o !== r); render(); changed(); toast('🗑 けしたよ'); return; }
@@ -464,7 +497,7 @@ function endDrag(e) {
   render(); changed();
 }
 window.addEventListener('pointerup', endDrag);
-window.addEventListener('pointercancel', e => { if (drag && drag.el && drag.kind === 'new') drag.el.remove(); if (drag) { clearTimeout(drag.lp); drag = null; $('toolbox').classList.remove('drop-ok'); $('trash').classList.remove('hot'); render(); } });
+window.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.pid) cancelDrag(); });
 
 /* =========================== かく（ペン） =========================== */
 const PENS = ['#e53935', '#1e88e5', '#263238', '#43a047'];
@@ -502,17 +535,24 @@ function renderInk() {
   g.clearRect(0, 0, ink.width, ink.height);
   paintStrokes(g, U);
 }
-let cur = null;
+let cur = null, curPid = null, curType = '';   // かいて いる せん と、その 指（1本だけ）
 ink.addEventListener('pointerdown', e => {
-  e.preventDefault(); ink.setPointerCapture(e.pointerId);
+  e.preventDefault();
+  if (cur) {
+    // 手のひらが 先に ふれて いた ときは、その せんを けして ペンで かく。ほかの 2本目の 指は つかわない
+    if (e.pointerType !== 'pen' || curType === 'pen') return;
+    strokes = strokes.filter(s => s !== cur); undoStack.pop(); cur = null;
+  }
+  try { ink.setPointerCapture(e.pointerId); } catch (_) {}
   pushUndo();
   const p = stagePt(e);
+  curPid = e.pointerId; curType = e.pointerType;
   cur = { color: penColor, pts: [[p.x / U, p.y / U]] }; strokes.push(cur); renderInk();
 });
-ink.addEventListener('pointermove', e => { if (!cur) return; const p = stagePt(e); cur.pts.push([p.x / U, p.y / U]); renderInk(); });
-const endInk = () => { if (cur) { cur = null; changed(); } };
+ink.addEventListener('pointermove', e => { if (!cur || e.pointerId !== curPid) return; const p = stagePt(e); cur.pts.push([p.x / U, p.y / U]); renderInk(); });
+const endInk = e => { if (cur && e.pointerId === curPid) { cur = null; changed(); } };
 ink.addEventListener('pointerup', endInk); ink.addEventListener('pointercancel', endInk);
-$('clearInk').onclick = () => { if (!strokes.length) return; pushUndo(); strokes = []; renderInk(); changed(); };
+$('clearInk').onclick = () => { if (cur || !strokes.length) return; pushUndo(); strokes = []; renderInk(); changed(); };
 
 /* =========================== かずの ひょうじ・マスめ・めもり =========================== */
 function buildSettings() {
@@ -549,13 +589,22 @@ function refreshSettings() {
 
 /* =========================== かいだん・かたづける =========================== */
 $('stairs').onclick = () => {
+  if (drag) return;
+  const top = Math.max(0, Math.min(1, rows() - 10));
+  // あいて いる 場所を さがす（はじめは 左上）。なければ 左上に おく（まえの かいだんと ぴったり かさなる ときは おかない）
+  const free = (x, y) => !rods.some(r => { const p = shownPos(r); return p.x < x + 10 && p.x + (r.v ? 1 : r.len) > x && p.y < y + 10 && p.y + (r.v ? r.len : 1) > y; });
+  let at = null;
+  for (let y = top; !at && y + 10 <= rows(); y++) for (let x = 1; !at && x + 10 <= cols(); x++) if (free(x, y)) at = { x, y };
+  if (!at) {
+    at = { x: 1, y: top };
+    for (let n = 1; n <= 10; n++) { const r = { len: n, x: 1, y: top + n - 1, v: false }; clampRod(r); if (sameSpot(r)) { toast('もう ばしょが ないよ。かたづけてから おしてね'); return; } }
+  }
   pushUndo();
-  const rows = Math.floor(stage.clientHeight / U);
-  const top = Math.max(0, Math.min(1, rows - 10));
-  for (let n = 1; n <= 10; n++) { const r = { id: nextId++, len: n, x: 1, y: top + n - 1, v: false, c: false }; clampRod(r); rods.push(r); }
+  for (let n = 1; n <= 10; n++) { const r = { id: nextId++, len: n, x: at.x, y: at.y + n - 1, v: false, c: false }; clampRod(r); rods.push(r); }
   render(); changed();
 };
 $('clearAll').onclick = () => {
+  if (drag || cur) return;
   if (!rods.length && !strokes.length) return;
   pushUndo(); rods = []; strokes = []; render(); changed(); toast('🧹 かたづけたよ（もどるで もどせる）');
 };
@@ -587,7 +636,7 @@ $('photo').onclick = () => {
   const c = document.createElement('canvas'); c.width = w * k; c.height = h * k;
   const g = c.getContext('2d'); g.scale(k, k);
   paintBg(g, w, h, U);
-  rods.forEach(r => paintRod(g, r, U));
+  rods.forEach(r => paintRod(g, { ...r, ...shownPos(r) }, U));
   paintStrokes(g, U);
   c.toBlob(blob => {
     const n = new Date();
@@ -622,7 +671,7 @@ $('resumeNo').onclick = () => { $('resumeBg').hidden = true; saveNow(); };
   if (saved && saved.set) Object.assign(set, saved.set);
   if (LOW && (['dec', 'let'].includes(set.mode))) set.mode = 'int';
   if (LOW) set.reduce = false;
-  if (HUB) { const a = $('backLink'); a.href = HUB; a.textContent = '🏠 ボードえらび'; }
+  if (HUB) { const a = $('backLink'); a.href = HUB + (PARAMS.get('teacher') === '1' ? '?teacher=1' : ''); a.textContent = '🏠 ボードえらび'; }
   buildPens(); buildSettings(); refreshSettings();
   if (saved && ((saved.rods && saved.rods.length) || (saved.strokes && saved.strokes.length))) $('resumeBg').hidden = false;
 })();

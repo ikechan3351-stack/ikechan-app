@@ -85,7 +85,7 @@
               font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif; }
   .teacher-only { display: none !important; }
   body.teacher .teacher-only { display: inline-flex !important; }
-  .txtpanel { width: min(720px, 94vw); text-align: left; padding: 20px 24px; }
+  .txtpanel { width: min(720px, 94vw); text-align: left; padding: 20px 24px; max-height: 94vh; overflow-y: auto; }
   .txtpanel h2 { margin: 0 0 8px; font-size: 1.1rem; color: var(--accent-dark); }
   .txtpanel textarea { width: 100%; font-size: 1.5rem; font-weight: bold; padding: 10px; border: 3px solid var(--soft);
                        border-radius: 12px; font-family: inherit; resize: vertical; user-select: text; -webkit-user-select: text; }
@@ -128,6 +128,8 @@
   .cbtns { position: absolute; display: flex; gap: 8px; transform: translateX(-50%); pointer-events: auto; }
   .cbtn { width: 100px; height: 58px; border: 3px solid #ef9a9a; background: #fff; border-radius: 14px; color: #c62828; white-space: nowrap;
           font-size: 22px; font-weight: 900; cursor: pointer; touch-action: manipulation; box-shadow: 0 3px 0 rgba(0,0,0,0.12); padding: 0; }
+  .cbtn { position: relative; }
+  .cbtn::after { content: ''; position: absolute; inset: -11px -7px -13px; }   /* 見た目より 上下に 少し 広く おせる（ちいさい 画面でも 指で おしやすく） */
   .cbtn:active { transform: translateY(2px); box-shadow: none; }
   /* こたえカード（ふだんは「？」。タップで めくる） */
   .tcard { position: absolute; transform: translateX(-50%); pointer-events: auto; min-width: 250px; height: 66px;
@@ -202,6 +204,7 @@
   @media (max-width: 900px) {
     .main { flex-direction: column; }
     .toolbox { width: auto; display: flex; overflow-x: auto; overflow-y: hidden; flex: none; height: 150px; align-items: stretch; touch-action: pan-x; }
+    .tb-item { touch-action: pan-x; }   /* よこに すべらせると スクロール、下へ ひくと 道具を 出せる */
     .tb-item { flex: none; min-width: 76px; }
     .toolbox .label { display: none; }
     .toolbox .tabs { flex: none; flex-direction: column; width: 96px; margin: 0; }
@@ -333,7 +336,7 @@
 <div class="dialog-bg" role="dialog" aria-modal="true" id="teacherBg" hidden>
   <div class="dialog">
     <p>先生モードに しますか？</p>
-    <p style="font-size:1rem;font-weight:bold;color:#5c6bc0;margin:-8px 0 18px">先生用の ボタン（⚙️せってい・📝もんだい・💾くばる）が でます。<br>いまの ボードは そのまま つづきます。</p>
+    <p style="font-size:1rem;font-weight:bold;color:#5c6bc0;margin:-8px 0 18px">先生用の ボタン（⚙️せってい・📝もんだい・💾くばる）が でます。<br>いまの ボードは そのまま つづきます。<span id="teacherImgNote" hidden><br>（はいけいの がぞうは きえます）</span></p>
     <button class="btn yes" id="teacherYes">先生モードに する</button>
     <button class="btn" id="teacherNo">やめる</button>
   </div>
@@ -981,6 +984,7 @@ function moveSeg(e) {
 function endSeg(e) {
   const d = segDrags.get(e.pointerId);
   if (!d) return;
+  d.snap = snapshot();
   segDrags.delete(e.pointerId);
   d.ghost.remove();
   trashEl.classList.remove('hot');
@@ -1055,6 +1059,7 @@ function requestHandFrame(i) {
 function endHand(e) {
   const d = handDrags.get(e.pointerId);
   if (!d) return;
+  d.snap = snapshot();
   handDrags.delete(e.pointerId);
   if (clockEls[d.i]) clockEls[d.i].box.classList.remove('turning');
   if (d.moved) pushUndo(d.snap);
@@ -1191,11 +1196,39 @@ function freeSpot(type) {
 
 /* =========================== もどる・やりなおす =========================== */
 const undoStack = [], redoStack = [];
+// だれかが うごかして いる 途中の もの → つかむ 前の すがた（id → もとの データ）。
+// 記録は いつも「つかむ 前」で とる（2人で 同時に 動かしても、もどる が 1人ぶんずつ 正しく もどる）
+function liveOrigins() {
+  const org = new Map();
+  for (const d of [...drags.values()]) for (const it of [d.it, ...(d.carry || []).map(c => c.it)]) {
+    const o = d.snap.items.find(i => i.id === it.id);
+    if (o) org.set(it.id, o);
+  }
+  return org;
+}
+// はりを まわして いる 途中の とけい → まわす 前の 時こく
+function liveClock(i) { const d = [...handDrags.values()].find(h => h.i === i); return d ? d.snap.clocks[i] : null; }
+function settledStrokes() {
+  const live = [...drawing.values()].map(d => d.stroke);   // かきかけの 線は 入れない
+  return strokes.filter(s => !live.includes(s)).map(s => ({ color: s.color, pts: s.pts.slice() }));
+}
+function putBack(org) {
+  for (const it of items) {
+    const o = org.get(it.id);
+    if (!o) continue;
+    for (const k in it) if (!(k in o)) delete it[k];
+    Object.assign(it, o);
+    place(it);
+  }
+}
 function snapshot() {
-  return { items: items.map(i => ({ ...i })), strokes: strokes.map(s => ({ color: s.color, pts: s.pts.slice() })),
-           clocks: clocks.map(c => ({ ...c })), count, minNum, shadow, ampm,
+  const org = liveOrigins();
+  return { items: items.map(i => ({ ...(org.get(i.id) || i) })), strokes: settledStrokes(),
+           clocks: clocks.map((c, i) => ({ ...(liveClock(i) || c) })), count, minNum, shadow, ampm,
            chains: chains.map(copyChain), nline };
 }
+// はいけいも 入れた 記録に する（ひらく・はじめに の ときだけ つかう）
+function withBg(snap) { snap.bg = { ...bg }; snap.grade = grade; snap.opt = { ...opt }; return snap; }
 function pushUndo(snap) {
   scheduleSave();
   undoStack.push(snap);
@@ -1205,6 +1238,7 @@ function pushUndo(snap) {
 }
 function restore(snap) {
   scheduleSave();
+  if (snap.bg) { Object.assign(bg, snap.bg); grade = snap.grade; Object.assign(opt, snap.opt); tabNow = 0; buildToolbox(); redrawBg(); }   // ひらく 前の はいけい・学年・せってい に もどす
   items = snap.items.map(i => ({ ...i }));
   strokes = snap.strokes.map(s => ({ color: s.color, pts: s.pts.slice() }));
   clocks = snap.clocks.map(c => ({ ...c }));
@@ -1219,9 +1253,13 @@ function restore(snap) {
   updateButtons();
 }
 function dropGestures() {
+  const org = liveOrigins();
+  for (const d of drags.values()) if (d.el) d.el.classList.remove('lift');
   for (const d of drags.values()) if (d.timer) clearTimeout(d.timer);
   drags.clear();
+  const turned = [0, 1].map(i => [i, liveClock(i)]).filter(a => a[1]);
   handDrags.clear();
+  for (const [i, c] of turned) { clocks[i] = { ...c }; if (clockEls[i]) { clockEls[i].box.classList.remove('turning'); clockChanged(i); } }
   for (const d of segDrags.values()) d.ghost.remove();
   segDrags.clear();
   if (drawing.size) {
@@ -1230,18 +1268,21 @@ function dropGestures() {
     drawing.clear();
   }
   toolbox.classList.remove('drop-ok');
+  putBack(org);   // 途中の ものは つかむ 前に もどす
 }
 function undo() {
   if (!undoStack.length) return;
   dropGestures();
-  redoStack.push(snapshot());
-  restore(undoStack.pop());
+  const to = undoStack.pop();
+  redoStack.push(to.bg ? withBg(snapshot()) : snapshot());   // はいけいごと もどす ときは、もう一方にも はいけいを おぼえる
+  restore(to);
 }
 function redo() {
   if (!redoStack.length) return;
   dropGestures();
-  undoStack.push(snapshot());
-  restore(redoStack.pop());
+  const to = redoStack.pop();
+  undoStack.push(to.bg ? withBg(snapshot()) : snapshot());   // はいけいごと もどす ときは、もう一方にも はいけいを おぼえる
+  restore(to);
 }
 function updateButtons() {
   $('undo').disabled = !undoStack.length;
@@ -1305,6 +1346,7 @@ stage.addEventListener('pointermove', e => {
 function endDrag(e) {
   const d = drags.get(e.pointerId);
   if (!d) return;
+  d.snap = snapshot();   // ほかの 人が 先に おいた ぶんも 入れて 記録する
   drags.delete(e.pointerId);
   d.el.classList.remove('lift');
   toolbox.classList.remove('drop-ok');
@@ -1515,6 +1557,7 @@ ink.addEventListener('pointermove', e => {
 function endDraw(e) {
   const d = drawing.get(e.pointerId);
   if (!d) return;
+  d.snap = snapshot();
   drawing.delete(e.pointerId);
   if (e.type === 'pointercancel') strokes = strokes.filter(s => s !== d.stroke);
   else pushUndo(d.snap);
@@ -1760,7 +1803,7 @@ function stateData() {
     o: [opt.link ? 1 : 0, opt.card ? 1 : 0, opt.minBtn ? 1 : 0, opt.piece ? 1 : 0],
     p: chains.map(ch => [ch.s, ch.segs.slice(), ch.t0]), l: nline ? 1 : 0,
     k: clocks.map(c => [c.t, c.hd]),
-    i: items.map(it => it.type === 'text' ? [it.type, r(it.x), r(it.y), it.text, it.fs] : [it.type, r(it.x), r(it.y)]),
+    i: [...items].sort((a, b) => a.z - b.z).map(it => it.type === 'text' ? [it.type, r(it.x), r(it.y), it.text, it.fs] : [it.type, r(it.x), r(it.y)]),
     s: strokes.map(st => [st.color, st.pts.filter((p, k) => k % 2 === 0 || k === st.pts.length - 1).flatMap(p => [r(p[0]), r(p[1])])]),
   };
 }
@@ -1834,7 +1877,8 @@ function applyState(data) {
 let startState = null;
 $('resetStart').onclick = () => {
   if (!startState) return;
-  pushUndo(snapshot());
+  dropGestures();
+  pushUndo(withBg(snapshot()));   // はいけいも くばられた ときに もどす
   restore(startState);
 };
 
@@ -1920,11 +1964,11 @@ async function openBoardFile(file) {
     data = null;
   }
   if (!data) { toast('この がぞうには ボードが 入っていません。はいけいに するときは「🖼はいけい」から えらんでね'); return; }
-  pushUndo(snapshot());
+  pushUndo(withBg(snapshot()));   // はいけいも いっしょに おぼえる（「もどる」で ひらく 前に もどせる）
   bg.img = null;
   if (bg.kind === 'image') bg.kind = 'plain';
   applyState(data);
-  startState = snapshot();
+  startState = withBg(snapshot());
   $('resetStart').hidden = false;
   toast('📂 もんだいを ひらいたよ');
 }
@@ -2095,6 +2139,7 @@ $('resumeNo').onclick = () => { $('resumeBg').hidden = true; try { localStorage.
 const SWITCH_KEY = SAVE_KEY + '-switch';
 function switchTeacher(on) {
   dropGestures();
+  leaving = true;   // なにも おいて いなくても、はいけいを ほぞんする
   saveDirty = true; saveNow();
   try { sessionStorage.setItem(SWITCH_KEY, '1'); } catch (_) {}
   const p = new URLSearchParams(location.search);
@@ -2105,7 +2150,7 @@ function switchTeacher(on) {
 }
 $('teacherLbl').textContent = TEACHER ? 'せんせい おわる' : 'せんせい';
 $('teacherBtn').classList.toggle('on', TEACHER);
-$('teacherBtn').onclick = () => { if (TEACHER) switchTeacher(false); else $('teacherBg').hidden = false; };   // おわる ときは きかない
+$('teacherBtn').onclick = () => { if (TEACHER) switchTeacher(false); else { $('teacherImgNote').hidden = bg.kind !== 'image'; $('teacherBg').hidden = false; } };   // おわる ときは きかない
 $('teacherNo').onclick = () => { $('teacherBg').hidden = true; };
 $('teacherYes').onclick = () => { $('teacherBg').hidden = true; switchTeacher(true); };
 
@@ -2155,6 +2200,17 @@ if (switched) {
   const all = () => { for (const pid of new Set([...tbDrags.keys(), ...drags.keys(), ...handDrags.keys(), ...segDrags.keys(), ...drawing.keys()])) endAll(pid, 'pointercancel'); };
   window.addEventListener('blur', all);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') all(); });
+})();
+
+/* =========================== 画面を ひらいた タップが、その 画面の ボタンに あたらない ように =========================== */
+// 指を はなした ときに 画面（かずを かく など）を ひらくと、おなじ タップの クリックが ひらいた 画面に とどいて しまう。
+// 画面の 中で おし はじめた クリックだけを うけとる（キーボードの クリックは detail が 0 なので そのまま）。
+(() => {
+  let inDlg = false;
+  document.addEventListener('pointerdown', e => { inDlg = !!e.target.closest('.dialog-bg'); }, true);
+  document.addEventListener('click', e => {
+    if (e.detail > 0 && !inDlg && e.target.closest('.dialog-bg')) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
 })();
 </script>
 </body>

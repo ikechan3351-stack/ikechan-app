@@ -140,6 +140,28 @@
     c = Math.max(-1, Math.min(1, c));
     return Math.acos(c) * 180 / Math.PI;
   }
+  // 頂点ごとの 内がわの角（へこんだ所は 180°より大きい）と、形のようす
+  //   crossed … 辺が 交わっている / broken … 3点が一直線、または 辺どうしが ふれていて 四角形になっていない
+  // 点は 1ますか 0.25ますきざみなので、かけ算の答えに 誤差は出ない
+  function shapeInfo(P) {
+    const turn = (a, b, c) => Math.sign(cross(sub(b, a), sub(c, a)));
+    const on = (a, b, p) => turn(a, b, p) === 0 && dot(sub(a, p), sub(b, p)) <= 0;   // p が 辺ab の上
+    let crossed = false, broken = false;
+    for (const [a, b, c, d] of [[P[0], P[1], P[2], P[3]], [P[1], P[2], P[3], P[0]]]) {
+      const t1 = turn(c, d, a), t2 = turn(c, d, b), t3 = turn(a, b, c), t4 = turn(a, b, d);
+      if (t1 * t2 < 0 && t3 * t4 < 0) crossed = true;
+      else if (on(c, d, a) || on(c, d, b) || on(a, b, c) || on(a, b, d)) broken = true;
+    }
+    const signs = P.map((p, i) => turn(P[(i + 3) % 4], p, P[(i + 1) % 4]));   // signs[i] は 頂点 i での まがる向き
+    if (signs.includes(0)) broken = true;
+    const area = P.reduce((s, p, i) => s + cross(p, P[(i + 1) % 4]), 0);
+    const reflex = signs.map(s => !crossed && !broken && s !== 0 && s !== Math.sign(area));
+    const ang = P.map((p, i) => {
+      const a = angleAt(P[(i + 3) % 4], p, P[(i + 1) % 4]);
+      return reflex[i] ? 360 - a : a;
+    });
+    return { crossed, broken: broken && !crossed, reflex, ang };
+  }
   const round1 = (n) => Math.round(n * 10) / 10;
 
   // ===== 描画 =====
@@ -205,12 +227,13 @@
         }
       }
       // 角のマーク
+      const info = shapeInfo(verts);
       for (let i = 0; i < 4; i++) {
         const cur = P[i], prev = P[(i + 3) % 4], next = P[(i + 1) % 4];
-        const ang = angleAt(prev, cur, next);
+        const ang = info.ang[i];
         const a1 = Math.atan2(prev.y - cur.y, prev.x - cur.x);
         const a2 = Math.atan2(next.y - cur.y, next.x - cur.x);
-        if (Math.abs(ang - 90) < 3.5) {
+        if (Math.abs(ang - 90) < 1e-4) {
           // 直角マーク(小さな四角)
           const s = 15;
           const u1x = Math.cos(a1), u1y = Math.sin(a1), u2x = Math.cos(a2), u2y = Math.sin(a2);
@@ -218,20 +241,24 @@
         } else {
           // おうぎがた(内角)
           const r = 24;
-          const dc = Math.atan2(centroid.y - cur.y, centroid.x - cur.x);
+          // 2つの辺の まん中の向き。へこんだ所は その反対がわが 内がわ
+          const bx = Math.cos(a1) + Math.cos(a2), by = Math.sin(a1) + Math.sin(a2), sg = info.reflex[i] ? -1 : 1;
+          const dc = Math.hypot(bx, by) < 1e-6
+            ? Math.atan2(centroid.y - cur.y, centroid.x - cur.x) : Math.atan2(by * sg, bx * sg);
           out += angleSector(cur, a1, a2, dc, r);
         }
       }
     }
 
-    // ラベル & ドラッグ用の丸
+    // ラベル & ドラッグ用の丸（せまい画面では、指で つかめる所を 大きくする）
+    const hitR = Math.max(26, Math.min(60, 22 * W / (svg.clientWidth || W)));
     for (let i = 0; i < 4; i++) {
       const p = P[i];
       const showLabel = $('optLabels').checked;
       out += `<g class="handle" data-i="${i}" style="cursor:grab">
         <circle cx="${p.x}" cy="${p.y}" r="20" fill="${showLabel ? '#ffca28' : 'rgba(255,202,40,0.35)'}" stroke="#333" stroke-width="${showLabel ? 2.5 : 1.5}"/>
         ${showLabel ? `<text x="${p.x}" y="${p.y + 7}" text-anchor="middle" font-size="22" font-weight="bold" fill="#222">${LABELS[i]}</text>` : ''}
-        <circle cx="${p.x}" cy="${p.y}" r="26" fill="transparent"/>
+        <circle cx="${p.x}" cy="${p.y}" r="${hitR}" fill="transparent"/>
       </g>`;
     }
 
@@ -260,30 +287,12 @@
   function classify() {
     const P = verts;   // ますめ単位
     const s = [len(P[0], P[1]), len(P[1], P[2]), len(P[2], P[3]), len(P[3], P[0])];
-    const ang = [
-      angleAt(P[3], P[0], P[1]),
-      angleAt(P[0], P[1], P[2]),
-      angleAt(P[1], P[2], P[3]),
-      angleAt(P[2], P[3], P[0])
-    ];
-    // 自己交差(ねじれ)判定
-    const segCross = (a, b, c, d) => {
-      const d1 = cross(sub(d, c), sub(a, c)), d2 = cross(sub(d, c), sub(b, c));
-      const d3 = cross(sub(b, a), sub(c, a)), d4 = cross(sub(b, a), sub(d, a));
-      return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
-    };
-    const crossed = segCross(P[0], P[1], P[2], P[3]) || segCross(P[1], P[2], P[3], P[0]);
-    // 凸/凹
-    let signs = [];
-    for (let i = 0; i < 4; i++) {
-      const a = P[i], b = P[(i + 1) % 4], c = P[(i + 2) % 4];
-      signs.push(Math.sign(cross(sub(b, a), sub(c, b))));
-    }
-    const convex = signs.every(x => x >= 0) || signs.every(x => x <= 0);
+    const { crossed, broken, reflex, ang } = shapeInfo(P);
+    const convex = !reflex.includes(true);
 
-    const eqL = (a, b) => Math.abs(a - b) < 0.22;
-    const isPara = (a, b, c, d) => Math.abs(cross(sub(b, a), sub(d, c))) < 0.35;   // AB ∥ DC
-    const allRight = ang.every(a => Math.abs(a - 90) < 4);
+    const eqL = (a, b) => Math.abs(a - b) < 1e-6;
+    const isPara = (a, b, c, d) => Math.abs(cross(sub(b, a), sub(d, c))) < 1e-6;   // AB ∥ DC
+    const allRight = ang.every(a => Math.abs(a - 90) < 1e-4);
     const allEqualLen = eqL(s[0], s[1]) && eqL(s[1], s[2]) && eqL(s[2], s[3]);
     const abCd = isPara(P[0], P[1], P[3], P[2]);   // AB ∥ DC
     const bcDa = isPara(P[1], P[2], P[0], P[3]);   // BC ∥ AD
@@ -291,21 +300,22 @@
 
     let name, kana;
     if (crossed) { name = 'こうさした形'; kana = '(ねじれ四角形)'; }
+    else if (broken) { name = '四角形に なっていないよ'; kana = '(点が 一直線に ならんだり、辺に ふれたりしている)'; }
     else if (allRight && allEqualLen) { name = '正方形'; kana = 'せいほうけい'; }
     else if (allRight) { name = '長方形'; kana = 'ちょうほうけい'; }
     else if (allEqualLen && abCd && bcDa) { name = 'ひし形'; kana = 'ひしがた'; }
     else if (abCd && bcDa) { name = '平行四辺形'; kana = 'へいこうしへんけい'; }
     else if (abCd || bcDa) { name = '台形'; kana = 'だいけい'; }
-    else if (kite) { name = 'たこ形'; kana = 'たこがた'; }
     else if (!convex) { name = 'へこみのある四角形'; kana = 'おうしかくけい'; }
+    else if (kite) { name = 'たこ形'; kana = 'たこがた'; }
     else { name = '四角形'; kana = 'いっぱんの四角形'; }
-    return { s, ang, name, kana };
+    return { s, ang, name, kana, ok: !crossed && !broken };
   }
 
   function updateReadout() {
     const r = classify();
     $('shapeName').innerHTML = `${r.name}<small>${r.kana}</small>`;
-    const sum = Math.round(r.ang.reduce((a, b) => a + b, 0));
+    const sum = r.ok ? Math.round(r.ang.reduce((a, b) => a + b, 0)) + '°' : '―';   // 四角形でないときは 合計を出さない
     let sideRows = '', angRows = '';
     const sideNames = ['AB', 'BC', 'CD', 'DA'];
     for (let i = 0; i < 4; i++) sideRows += `<td>${round1(r.s[i])}</td>`;
@@ -318,17 +328,17 @@
       <table>
         <tr><th>角</th>${LABELS.map(n => `<td>∠${n}</td>`).join('')}</tr>
         <tr><th>大きさ</th>${angRows}</tr>
-        <tr><th>合計</th><td colspan="4" style="font-weight:bold;color:#01579b">${sum}°</td></tr>
+        <tr><th>合計</th><td colspan="4" style="font-weight:bold;color:#01579b">${sum}</td></tr>
       </table>`;
   }
 
   // ===== ドラッグ =====
   let dragI = -1;
   // さわった指だけを追う：ドラッグ中は、2本目の指や手のひらの動きを無視する
-  let dragPid = null;
+  let dragPid = null, dragType = '';
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (dragI >= 0 && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary)) e.stopImmediatePropagation();
-    else if (type === 'pointerdown') dragPid = e.pointerId;
+    if (dragI >= 0 && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary && e.pointerType === dragType)) e.stopImmediatePropagation();
+    else if (type === 'pointerdown') { dragPid = e.pointerId; dragType = e.pointerType; }
   }, true);
   function toGrid(ev) {
     const pt = svg.createSVGPoint();
@@ -338,13 +348,19 @@
     const step = smallSteps ? 0.25 : 1;
     gxv = Math.round(gxv / step) * step;
     gyv = Math.round(gyv / step) * step;
-    gxv = Math.max(0.5, Math.min(COLS - 0.5, gxv));
-    gyv = Math.max(0.5, Math.min(ROWS - 0.5, gyv));
+    const edge = smallSteps ? 0.5 : 1;   // 1ますきざみのときは、はしでも ますめの上に止める
+    gxv = Math.max(edge, Math.min(COLS - edge, gxv));
+    gyv = Math.max(edge, Math.min(ROWS - edge, gyv));
     return { x: gxv, y: gyv };
   }
   function startDrag(ev) {
     ev.preventDefault();
-    dragI = +ev.currentTarget.dataset.i;
+    // つかめる所が 重なっているときは、いちばん近い点をつかむ
+    const pt = svg.createSVGPoint();
+    pt.x = ev.clientX; pt.y = ev.clientY;
+    const q = pt.matrixTransform(svg.getScreenCTM().inverse());
+    const ds = verts.map(v => Math.hypot(gx(v.x) - q.x, gy(v.y) - q.y));
+    dragI = ds.indexOf(Math.min(...ds));
     window.addEventListener('pointermove', onDrag);
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
@@ -352,7 +368,9 @@
   function onDrag(ev) {
     if (dragI < 0) return;
     ev.preventDefault();
-    verts[dragI] = toGrid(ev);
+    const g = toGrid(ev);
+    if (verts.some((v, i) => i !== dragI && v.x === g.x && v.y === g.y)) return;   // ほかの点には 重ねない
+    verts[dragI] = g;
     draw();
   }
   function endDrag() {
@@ -362,13 +380,28 @@
     window.removeEventListener('pointercancel', endDrag);
   }
 
+  window.addEventListener('resize', draw);
+
   // ===== UI =====
   ['optMarkers', 'optGrid', 'optDiag', 'optLabels'].forEach(id => $(id).addEventListener('change', draw));
   $('btnStep').addEventListener('click', () => {
     smallSteps = !smallSteps;
     $('btnStep').classList.toggle('on', smallSteps);
     $('btnStep').textContent = smallSteps ? '🔓 こまかく動かす(ON)' : '🔒 こまかく動かす';
-    if (!smallSteps) { verts = verts.map(v => ({ x: Math.round(v.x), y: Math.round(v.y) })); draw(); }
+    if (!smallSteps) {
+      // ますめの上にもどす。ほかの点と 重なるときは、いちばん近い あいている所へ
+      const used = [];
+      verts.forEach(v => {
+        let best = null;
+        for (let x = 1; x < COLS; x++) for (let y = 1; y < ROWS; y++) {
+          if (used.some(u => u.x === x && u.y === y)) continue;
+          const d = Math.hypot(x - v.x, y - v.y);
+          if (!best || d < best.d) best = { x, y, d };
+        }
+        used.push({ x: best.x, y: best.y });
+      });
+      verts = used; draw();
+    }
   });
   $('btnReset').addEventListener('click', () => { verts = DEFAULT.map(p => ({ ...p })); smallSteps = false; $('btnStep').classList.remove('on'); $('btnStep').textContent = '🔒 こまかく動かす'; draw(); });
 

@@ -998,10 +998,10 @@ const state = {
 };
 let drag = null;   // ドラッグ中の { id, s, i, moved }
 // さわった指だけを追う：ドラッグ中は、2本目の指や手のひらの動きを無視する
-let dragPid = null;
+let dragPid = null, dragType = '';
 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-  if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary)) e.stopImmediatePropagation();
-  else if (type === 'pointerdown') dragPid = e.pointerId;
+  if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary && e.pointerType === dragType)) e.stopImmediatePropagation();
+  else if (type === 'pointerdown') { dragPid = e.pointerId; dragType = e.pointerType; }
 }, true);
 const stage = $('#stage');
 function say(html, kind = '') { state.say = { html: J(html), kind }; renderSay(); }
@@ -1831,12 +1831,12 @@ function tcEditor() {
     <div class="ed-line"><b>表題</b><input type="text" data-ed="title" value="${esc(T.title)}" maxlength="30"></div>
     <div class="ed-line"><b>たんい</b><input type="text" class="short" data-ed="unit" value="${esc(T.unit)}" maxlength="6">
       <b style="min-width:auto">よこの 名前</b><input type="text" class="short" data-ed="xName" value="${esc(T.xName)}" maxlength="8" placeholder="月"></div>
-    <div class="ed-line"><b>読むとき</b><input type="text" class="short" data-ed="xUnit" value="${esc(T.xUnit || '')}" maxlength="4" placeholder="月"><span class="ed-note">3 → 「3${esc(T.xUnit || '')}」と 読む</span></div>
+    <div class="ed-line"><b>読むとき</b><input type="text" class="short" data-ed="xUnit" value="${esc(T.xUnit || '')}" maxlength="4" placeholder="月"><span class="ed-note">3 → 「3<span id="edU">${esc(T.xUnit || '')}</span>」と 読む</span></div>
     <div class="ed-line"><b>ことば</b>${chip('tcWords', 'temp', '上がった', W === 'temp')}${chip('tcWords', 'grow', 'のびた', W === 'grow')}${chip('tcWords', 'num', 'ふえた', W === 'num')}</div>
     <div class="ed-line"><b>線の 数</b>${chip('tcLines', '1', '1本', !two)}${chip('tcLines', '2', '2本', two)}
       <b style="min-width:auto">目もり</b>${chip('tcWave', '0', '0から', !T.wave)}${chip('tcWave', '1', '波線で 切る', !!T.wave)}</div>
     <div class="ed-line"><b>ひょうじ</b>${chip('tcFake', '1', '「つくった 数」と 書く', !!T.fake)}</div>
-    <div class="ed-grid" style="${cols}"><span class="eh">${esc(T.xName || 'よこ')}</span>
+    <div class="ed-grid" style="${cols}"><span class="eh" id="edX">${esc(T.xName || 'よこ')}</span>
       <input type="text" data-ed="name0" value="${esc(T.series[0].name)}" placeholder="線の 名前" maxlength="10">
       ${two ? `<input type="text" data-ed="name1" value="${esc(T.series[1].name)}" placeholder="2本目の 名前" maxlength="10">` : ''}<span></span></div>
     <div class="ed-rows">${T.labels.map((l, i) => `<div class="ed-grid" style="${cols}">
@@ -2097,7 +2097,12 @@ document.addEventListener('input', (e) => {
 // 入力が おわったら 目もりを 作りなおす（数が 小さく なった とき など）
 document.addEventListener('change', (e) => {
   if (state.mode === 'explore' && e.target.matches('input.cell')) { exAxes(); VIEWS.explore.update(); }
-  if (state.mode === 'teacher' && /^(xName|xUnit|lab)$/.test(e.target.dataset.ed || '')) tcEditor();
+  // 先生の 入力らん：名前が 出ている ところだけ かきなおす（ぜんぶ 作りなおすと、つぎに おした ボタンが きかなく なる）
+  if (state.mode === 'teacher') {
+    const T = settings.teacher, k = e.target.dataset.ed;
+    if (k === 'xName') $('#edX').textContent = T.xName || 'よこ';
+    if (k === 'xUnit') $('#edU').textContent = T.xUnit || '';
+  }
 });
 
 /* =========================================================
@@ -2107,16 +2112,20 @@ function svgPt(svg, e) {
   const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
   return { x: p.x, y: p.y };
 }
-document.addEventListener('pointerdown', (e) => {
+const gPoint = (e) => {
   const svg = e.target.closest?.('svg.graph');
   if (!svg || $('.modal.open')) return;
+  // 「グラフを 読もう」は タップ（click）で 答える。ページを うごかす 指が 答えに ならない ように
+  if ((svg.id === 'gRead') !== (e.type === 'click')) return;
   const V = VIEWS[state.mode];
   if (!V.gDown) return;
   const t = e.target.closest('[data-pt],[data-seg],[data-col]');
   const two = (s) => (s ? s.split(':').map(Number) : null);
   const h = { svg, id: svg.id, p: svgPt(svg, e), pt: two(t?.dataset.pt), seg: two(t?.dataset.seg), col: t?.dataset.col != null ? +t.dataset.col : null };
   if (V.gDown(h) && e.cancelable) e.preventDefault();
-});
+};
+document.addEventListener('pointerdown', gPoint);
+document.addEventListener('click', gPoint);
 window.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const svg = document.getElementById(drag.id);
@@ -2182,8 +2191,9 @@ $$('[data-set]').forEach((b) => {
     saveSettings(); renderSettings(); render(true);
   };
 });
-$$('.mode-btn').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+// さきに ふりがなを つける（ボタンが 作りなおされるので、はたらきは そのあとで つける）
 $$('[data-j]').forEach((el) => { el.innerHTML = J(el.innerHTML); });
+$$('.mode-btn').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
 
 // 「さわって みよう」で 先生の データを えらんで いた ときは、入力の あとで 読みなおす
 const exEnter = VIEWS.explore.enter;
