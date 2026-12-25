@@ -27,7 +27,7 @@
     display: flex; flex-direction: column; align-items: center; min-height: 100vh;
     font-size: 18px; color: #333;
   }
-  .back-link { align-self: flex-start; font-size: 16px; color: #558b2f; text-decoration: none; margin-bottom: 4px; }
+  .back-link { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; color: #558b2f; text-decoration: none; margin: -10px 0 -6px; }
   h1 { margin: 2px 0; font-size: 1.5rem; color: #33691e; text-align: center; }
   .subtitle { margin: 0 0 6px; color: #558b2f; text-align: center; }
   .panel { width: 100%; max-width: 820px; display: flex; flex-direction: column; gap: 10px; }
@@ -42,7 +42,7 @@
   }
   .tab.active { background: #558b2f; border-color: #558b2f; color: #fff; }
 
-  canvas { display: block; width: 100%; touch-action: none; border-radius: 8px; }
+  canvas { display: block; width: 100%; touch-action: manipulation; border-radius: 8px; }   /* タップだけなので、絵の上からでもスクロールできるように */
   #cv { aspect-ratio: 640 / 400; }
   /* ② は景色とグラフを横にならべる（せまい画面では、たてにならぶ） */
   .stage { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
@@ -284,7 +284,7 @@ const hourName = h => h < 12 ? '午前' + h + '時' : h === 12 ? '正午' : '午
 // グラフの横じく用の短い名前（午前9・10・11・正午・午後1・2・3）
 const hourTick = h => h === 12 ? '正午' : h === 6 || h === 9 ? '午前' + h : h === 13 ? '午後1' : h === 18 ? '午後6' : String(h > 12 ? h - 12 : h);
 const hourHTML = h => h < 12 ? R('午前', 'ごぜん') + h + R('時', 'じ') : h === 12 ? R('正午', 'しょうご') : R('午後', 'ごご') + (h - 12) + R('時', 'じ');
-function setMsg(html) { $('msg').innerHTML = html || '&nbsp;'; }
+function setMsg(html) { $('msg').innerHTML = html ? '<span>' + html + '</span>' : '&nbsp;'; }   // span で包むと、ふりがなの所で行がおかしく切れない
 
 // ===== 温度計をかく（①②③で使う） =====
 // x：管のまん中　top・bottom：目もりのはし　lo〜hi：目もりのはんい（℃）　v：液の先の温度
@@ -727,7 +727,7 @@ function measure() {
     return;
   }
   recordTemp(v);
-  setMsg('🌡 ' + hourHTML(h) + 'の' + R('気温', 'きおん') + 'は ' + v + '℃。' + (h < H1() ? '▶ で1' + R('時間', 'じかん') + 'あとにしよう' : R('記録', 'きろく') + 'がそろったね。グラフの' + R('形', 'かたち') + 'を' + R('見', 'み') + 'てみよう'));
+  setMsg('🌡 ' + hourHTML(h) + 'の' + R('気温', 'きおん') + 'は ' + v + '℃。' + (h < H1() ? (TP.run ? '' : R('時計', 'とけい') + 'が1' + R('時間', 'じかん') + R('進', 'すす') + 'んだよ。つづけて「はかる」をおそう') : R('記録', 'きろく') + 'がそろったね。グラフの' + R('形', 'かたち') + 'を' + R('見', 'み') + 'てみよう'));
   if (!TP.run && h < H1()) TP.h++;
   updateClock();
 }
@@ -927,7 +927,8 @@ function drawHowTab() {
     label(c, '目の位置は、どれが正しい？', 480, 44, '#1565c0', 18);
     drawThermometer(c, 420, 90, 330, 10, 30, 22, { big: true });
     const yv = 330 - (22 - 10) / 20 * 240;
-    [['ア', yv - 70], ['イ', yv], ['ウ', yv + 70]].forEach(([k, y]) => {
+    ['ア', 'イ', 'ウ'].forEach((k, i) => {
+      const y = yv + (i - q.first) * (q.first === 2 ? 48 : 70);   // 正しい高さの目が q.first 番目になるようにならべる
       c.save(); c.setLineDash([5, 4]); c.strokeStyle = '#888'; c.lineWidth = 1.5;
       c.beginPath(); c.moveTo(560, y); c.lineTo(430, yv); c.stroke(); c.restore();
       // 目
@@ -939,7 +940,7 @@ function drawHowTab() {
   } else {
     label(c, '気温は、どこではかる？', 480, 44, '#1565c0', 18);
     c.font = 'bold 15px ' + FONT; c.fillStyle = '#333'; c.textAlign = 'left';
-    ['ア：日なたの、地面のすぐ近く', 'イ：日かげで風通しのよい、', '　　地面から1.2〜1.5mの高さ', 'ウ：教室のまどぎわ'].forEach((s, i) => c.fillText(s, 345, 110 + i * 34));
+    q.places.flatMap((s, i) => s.map((line, j) => (j ? '　　' : 'アイウ'[i] + '：') + line)).forEach((s, i) => c.fillText(s, 345, 110 + i * 34));
   }
 }
 
@@ -955,9 +956,13 @@ function makeHowQuiz() {
     [ans + 1, ans - 1, ans + 2, ans - 2, ans + 10, ans - 10, ans + 5].sort(() => Math.random() - 0.5).forEach(o => { if (opts.size < 4 && o >= 0) opts.add(o); });
     list.push({ type: 'read', v, lo, ans: ans + '℃', opts: [...opts].sort((a, b) => a - b).map(o => o + '℃') });
   }
-  list.splice(2, 0, { type: 'eye', ans: 'イ', opts: ['ア', 'イ', 'ウ'] });
-  list.splice(6, 0, { type: 'eye', ans: 'イ', opts: ['ア', 'イ', 'ウ'] });
-  list.splice(8, 0, { type: 'place', ans: 'イ', opts: ['ア', 'イ', 'ウ'] });
+  // 目の位置の2問は、答えの記号がちがうようにする。場所の問題は、ならべ方をまぜる
+  const kana = ['ア', 'イ', 'ウ'], order = [0, 1, 2].sort(() => Math.random() - 0.5);
+  const good = ['日かげで風通しのよい、', '地面から1.2〜1.5mの高さ'];
+  const places = [['日なたの、地面のすぐ近く'], good, ['教室のまどぎわ']].sort(() => Math.random() - 0.5);
+  list.splice(2, 0, { type: 'eye', first: order[0], ans: kana[order[0]], opts: kana });
+  list.splice(6, 0, { type: 'eye', first: order[1], ans: kana[order[1]], opts: kana });
+  list.splice(8, 0, { type: 'place', places, ans: kana[places.indexOf(good)], opts: kana });
   HOW.list = list.slice(0, 10); HOW.q = 0; HOW.score = 0; HOW.answered = false;
   showHowQuestion();
 }
@@ -985,7 +990,7 @@ $('btnNextHow').onclick = () => { HOW.q++; showHowQuestion(); if (HOW.list[HOW.q
 $('btnResetHow').onclick = () => { HOW.found = {}; makeHowQuiz(); setMsg(''); };
 
 // 百葉箱をタップ
-cv.addEventListener('pointerdown', e => {
+cv.addEventListener('click', e => {
   if (tab !== 'how') return;
   const r = cv.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width * CW, y = (e.clientY - r.top) / r.height * CH;

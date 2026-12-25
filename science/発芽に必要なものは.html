@@ -43,7 +43,7 @@
   }
   .tab.active { background: #558b2f; border-color: #558b2f; color: #fff; }
 
-  canvas { display: block; width: 100%; touch-action: none; border-radius: 8px; }
+  canvas { display: block; width: 100%; touch-action: manipulation; border-radius: 8px; }
   #cv { aspect-ratio: 640 / 400; }
 
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin-top: 6px; }
@@ -708,7 +708,7 @@ $('btnRec').onclick = () => {
   const d = Math.floor(ST.day + 1e-6);
   if (d === 0) { setMsg(R('日', 'ひ') + 'にちを' + R('進', 'すす') + 'めてから' + R('記録', 'きろく') + 'しよう'); return; }
   ST.cups.forEach((c, i) => {
-    const r = result(c, d);
+    const r = result(c, ST.day);   // 絵と同じ、いまの日にちで決める
     Worksheet.addRecord({
       day: d, no: String(i + 1), water: TXT.water(c), air: TXT.air(c), temp: TXT.cold(c), light: TXT.dark(c), fert: TXT.fert(c),
       result: r === 'yes' ? '○ 発芽した' : r === 'no' ? '× 発芽しない' : '（まだ）'
@@ -894,6 +894,7 @@ document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () =>
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === b));
   $('ctlCond').classList.toggle('hidden', tab !== 'cond');
   $('ctlIodine').classList.toggle('hidden', tab !== 'iodine');
+  cv.style.touchAction = tab === 'iodine' ? 'none' : 'manipulation';   // スポイトをドラッグするときだけ、画面が動かないようにする
   if (tab !== 'cond' && ST.run) { ST.run = false; updateRunBtn(); refreshControls(); }
   setMsg(TAB_MSG[tab]);
 }));
@@ -924,11 +925,7 @@ function cupInfo(i) {
 const toXY = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * CW, y: (e.clientY - r.top) / r.height * CH }; };
 cv.addEventListener('pointerdown', e => {
   const { x, y } = toXY(e);
-  if (tab === 'cond') {
-    const i = Math.floor(x / CELL_W) + (y < CELL_H ? 0 : 3);
-    if (i < ST.cups.length) { selectCup(i); setMsg(cupInfo(i)); }
-    else if (i === ST.cups.length && ST.day === 0) $('btnAdd').onclick();
-  } else {
+  if (tab === 'iodine') {
     const p = IO.pip;
     // スポイトの先から、上のゴムのところまでをつかめる
     if (Math.abs(x - p.x) < 26 && y > p.y - 80 && y < p.y + 12) {
@@ -936,6 +933,14 @@ cv.addEventListener('pointerdown', e => {
       cv.setPointerCapture(e.pointerId);
     }
   }
+});
+// 入れ物はタップするだけなので、画面を動かすときにまちがって反応しないように click で受ける
+cv.addEventListener('click', e => {
+  if (tab !== 'cond') return;
+  const { x, y } = toXY(e);
+  const i = Math.floor(x / CELL_W) + (y < CELL_H ? 0 : 3);
+  if (i < ST.cups.length) { selectCup(i); setMsg(cupInfo(i)); }
+  else if (i === ST.cups.length && ST.day === 0) $('btnAdd').onclick();
 });
 cv.addEventListener('pointermove', e => {
   const p = IO.pip;
@@ -973,14 +978,15 @@ requestAnimationFrame(loop);
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '', last = '';   // いま動かしている指と、その種類（指・ペン・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = last; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    if (type === 'pointerdown') last = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; return; }   // 前の指は もう はなれている
     e.stopImmediatePropagation();
   }, true);
 })();

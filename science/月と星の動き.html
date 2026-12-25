@@ -27,7 +27,7 @@
     display: flex; flex-direction: column; align-items: center; min-height: 100vh;
     font-size: 18px; color: #333;
   }
-  .back-link { align-self: flex-start; font-size: 16px; color: #c5cae9; text-decoration: none; margin-bottom: 4px; }
+  .back-link { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; color: #c5cae9; text-decoration: none; margin: -10px 0 -6px; }
   h1 { margin: 2px 0; font-size: 1.5rem; color: #fff; text-align: center; }
   .subtitle { margin: 0 0 6px; color: #c5cae9; text-align: center; }
   .panel { width: 100%; max-width: 820px; display: flex; flex-direction: column; gap: 10px; }
@@ -50,7 +50,7 @@
   }
   .tab.active { background: #fff59d; border-color: #fff59d; color: #1a237e; }
   .clock { font-size: 1.4rem; font-weight: bold; color: #fff59d; white-space: nowrap; }
-  #sky { display: block; width: 100%; aspect-ratio: 2 / 1.2; max-height: 62vh; touch-action: none; }
+  #sky { display: block; width: 100%; aspect-ratio: 2 / 1.2; max-height: 62vh; touch-action: manipulation; }
   .info { color: #e8eaf6; font-size: 17px; line-height: 1.6; margin-top: 4px; min-height: 3.2em; }
   .info b { color: #fff59d; }
 
@@ -373,6 +373,17 @@ function proj(v) {
 const fromAltAz = (alt, az) => ({ E: Math.cos(rad(alt)) * Math.sin(rad(az)), N: Math.cos(rad(alt)) * Math.cos(rad(az)), U: Math.sin(rad(alt)) });
 const visible = (v, p) => v.U > 0 && p.rho < rad(100);
 
+// 星の名前：空のふちや真上の近くで切れないように、空の中におさめてかく
+function starLabel(ctx, text, p, fs) {
+  const size = fs * 0.72, Rc = geo.R * 1.1 - 4;
+  ctx.font = 'bold ' + size + 'px "Hiragino Sans", "Yu Gothic", sans-serif';
+  const hw = ctx.measureText(text).width / 2 + 2;
+  let y = p.y - fs * 0.9;
+  if (Math.hypot(hw, geo.by - y + size / 2) > Rc && Math.abs(p.x - geo.cx) < geo.R * 0.5) y = p.y + fs * 0.9;   // 真上の近くでは、星の下にかく
+  const half = Math.sqrt(Math.max(0, Rc * Rc - (geo.by - y + size / 2) ** 2)) - hw;
+  const x = half > 0 ? Math.max(geo.cx - half, Math.min(geo.cx + half, p.x)) : geo.cx;
+  label(ctx, text, x, y, '#ffe082', size);
+}
 function label(ctx, text, x, y, color, size, align) {
   ctx.font = 'bold ' + size + 'px "Hiragino Sans", "Yu Gothic", sans-serif';
   ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
@@ -508,7 +519,7 @@ function draw() {
     ctx.globalAlpha = Math.min(1, dark * 1.3);
     for (const key in STARS) {
       const p = pos[key], s = STARS[key];
-      if (p && s.name && p.y < by - 8) label(ctx, s.name, p.x, p.y - fs * 0.9, '#ffe082', fs * 0.72);
+      if (p && s.name && p.y < by - 8) starLabel(ctx, s.name, p, fs);
     }
     if (st.lines) {
       for (const c of CONSTS) { const p = pos[c.anchor]; if (p && p.y + c.dy < by - 8) label(ctx, c.name, p.x, p.y + c.dy, '#c5cae9', fs * 0.75); }
@@ -775,6 +786,7 @@ $('btnCopy').onclick = () => {
   stop();
   const se = {};
   for (const key in STARS) se[key] = starENU(STARS[key], st.t);
+  cancelAnimationFrame(fitAnim); fitAnim = null;   // 「かさねる」のとちゅうなら、止める
   ghost = { view: st.view, t: st.t, pos: se };
   fitU = 0;
   if (!st.lines) $('tgLines').click();
@@ -788,6 +800,7 @@ $('btnFit').onclick = () => {
   const t0 = performance.now();
   cancelAnimationFrame(fitAnim);
   const step = now => {
+    if (!ghost || ghost.view !== st.view) { fitAnim = null; fitU = 0; return; }   // とちゅうで「もういちど」などをおしたら、やめる
     fitU = Math.min(1, (now - t0) / 1200);
     draw();
     if (fitU < 1) fitAnim = requestAnimationFrame(step);
@@ -797,7 +810,7 @@ $('btnFit').onclick = () => {
 };
 
 // 星や月をタップすると、名前が出る
-cv.addEventListener('pointerdown', e => {
+cv.addEventListener('click', e => {
   const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   let best = null, bd = 26;
   for (const h of hits) { const d = Math.hypot(h.x - x, h.y - y); if (d < Math.max(bd, h.r || 0)) { bd = d; best = h; } }

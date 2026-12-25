@@ -584,8 +584,10 @@ function drawFlower(key, cx, by, s, o) {
       c.strokeStyle = 'rgba(57,73,171,0.5)'; c.lineWidth = 1.2;
       for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(-8 + i * 6, Rb - 8); c.quadraticCurveTo(-2 + i * 5, Rb - 40, 4, Rb - 66); c.stroke(); }
     }
-    const hx = bud ? 10 : (sp.form === 'star' ? Wo * 0.7 : Wo * 0.72), hy = bud ? Rb - sp.H * 0.35 : (sp.form === 'star' ? Rb + 2 : Rb - Ho * 0.62);
+    const wide = sp.form === 'funnel' || sp.form === 'bell';   // ろうと形・つりがね形は、ふちの近くの花びらをさす
+    const hx = bud ? 10 : (sp.form === 'star' ? Wo * 0.7 : wide ? Wo * 0.6 : Wo * 0.72), hy = bud ? Rb - sp.H * 0.35 : (sp.form === 'star' ? Rb + 2 : wide ? Rb - Ho * 0.95 : Rb - Ho * 0.62);
     hit('hana', -hx, hy, bud ? 12 : 15); hit('hana', hx, hy, bud ? 12 : 15);
+    if (!bud && wide) { const p = G(0, Rb - Ho); HITS.unshift({ k: 'hana', x: p.x, y: p.y, r: 15 * s }); }   // ふちの真ん中（おしべ・めしべと重なる所は、そちらを先に）
   }
   c.restore();
 
@@ -762,11 +764,13 @@ function drawParts() {
 }
 
 function quizNext() {
+  clearTimeout(quizTimer); quizTimer = 0;
   const all = ['gaku', 'hana', 'oshibe', 'm_saki', 'm_moto'].filter(k => hasPart(PT.fl, k) && k !== PT.target);
   PT.target = all[Math.floor(Math.random() * all.length)];
   PT.hl = null;
-  setMsg('🎯 「<b>' + PNAME_H[PT.target] + '</b>」はどこかな？ ' + R('花', 'はな') + 'の' + R('絵', 'え') + 'か' + R('分解図', 'ぶんかいず') + 'でタップしよう');
+  setMsg(quizAsk());
 }
+function quizAsk() { return '🎯 「<b>' + PNAME_H[PT.target] + '</b>」はどこかな？ ' + R('花', 'はな') + 'の' + R('絵', 'え') + 'か' + R('分解図', 'ぶんかいず') + 'でタップしよう'; }
 const PNAME_H = { gaku: 'がく', hana: R('花', 'はな') + 'びら', oshibe: 'おしべ', meshibe: 'めしべ', m_saki: 'めしべの' + R('先', 'さき'), m_moto: 'めしべのもと' };
 function updateQuizBtn() {
   $('btnQuiz').innerHTML = PT.quiz ? '⏹ クイズをやめる' : '🎯 ' + R('部分', 'ぶぶん') + 'さがしクイズ';
@@ -781,7 +785,7 @@ function partsTap(k) {
     if (k === PT.target) {
       PT.score++; PT.hl = k;
       setMsg('⭕ せいかい！ ' + partInfo(PT.fl, k));
-      quizTimer = setTimeout(() => { quizTimer = 0; if (PT.quiz) quizNext(); }, 2200);
+      quizTimer = setTimeout(() => { quizTimer = 0; if (PT.quiz && tab === 'parts') quizNext(); }, 2200);
     } else {
       PT.hl = k;
       setMsg('✖ そこは「' + (hasPart(PT.fl, k) ? PNAME_H[k] : PNAME_H[k] + '（なし）') + '」だよ。「<b>' + PNAME_H[PT.target] + '</b>」をさがそう');
@@ -838,7 +842,7 @@ function updatePollenUI() {
 document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => {
   PO.mode = b.dataset.pm;
   document.querySelectorAll('[data-pm]').forEach(x => x.classList.toggle('active', x === b));
-  pollenReset(); setMsg(POL_MSG[PO.mode]);
+  pollenReset(); updateSharedUI(); setMsg(POL_MSG[PO.mode]);
 });
 $('btnAuto').onclick = () => {
   if (PO.mode === 'wind') { PO.wind = WIND_TIME; setMsg('🌬 ' + R('風', 'かぜ') + 'がふいて、' + OBANA + 'の' + R('花粉', 'かふん') + 'がとんでいくよ'); return; }
@@ -1444,13 +1448,19 @@ $('btnCut').onclick = toggleCut;
 // タブ・共通ボタン・タッチ操作・毎回の動き
 // =====================================================================
 const TAB_MSG = {
-  parts: () => flowerIntro(PT.fl),
+  parts: () => {   // クイズのとちゅうでもどってきたら、問題を出し直す（正解ずみなら次の問題へ）
+    if (!PT.quiz) return flowerIntro(PT.fl);
+    if (PT.hl === PT.target) quizNext();
+    return quizAsk();
+  },
   pollen: () => POL_MSG[PO.mode],
   exp: () => EX_MSG(),
   fruit: () => FR.mode === 'grow' ? growMsg() : FRUIT_MSG[FR.fruit][FR.cut ? 'c' : 'w']
 };
 const CTL = { parts: 'ctlParts', pollen: 'ctlPollen', exp: 'ctlExp', fruit: 'ctlFruit' };
 function updateSharedUI() {
+  // ハチ・筆をドラッグする場面だけ、画面が動かないようにする
+  cv.style.touchAction = tab === 'pollen' && PO.mode !== 'wind' ? 'none' : 'manipulation';
   // はやさは、時間がかかる動きのあるタブだけ
   const sp = tab === 'pollen' || tab === 'exp' || (tab === 'fruit' && FR.mode === 'grow');
   document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('hidden', !sp));
@@ -1492,8 +1502,7 @@ $('btnReset').onclick = () => {
 const toXY = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * CW, y: (e.clientY - r.top) / r.height * CH }; };
 cv.addEventListener('pointerdown', e => {
   const { x, y } = toXY(e);
-  if (tab === 'parts') partsTap(hitTest(x, y));
-  else if (tab === 'pollen') {
+  if (tab === 'pollen') {
     if (PO.mode === 'wind') return;
     const p = PO.car;
     const near = PO.mode === 'bee' ? Math.hypot(x - p.x, y - p.y) < 36
@@ -1502,9 +1511,15 @@ cv.addEventListener('pointerdown', e => {
       p.drag = true; PO.auto = null; p.ox = x - p.x; p.oy = y - p.y;
       cv.setPointerCapture(e.pointerId);
     }
-  } else if (tab === 'exp') {
+  }
+});
+// タップするだけの図は、画面を動かすときにまちがって反応しないように click で受ける
+cv.addEventListener('click', e => {
+  const { x, y } = toXY(e);
+  if (tab === 'parts') partsTap(hitTest(x, y));
+  else if (tab === 'exp') {
     const i = x < CW / 2 ? 0 : 1, p = EX.P[i], nm = i ? 'B' : 'A';
-    if (EX.day < 1) { setMsg(nm + 'の' + R('花', 'はな') + '：' + exKeys().map(k => EX_NAME[k].replace('か', '') + '→' + EX_TXT[k](p)).join('、')); return; }
+    if (EX.day < 1) { setMsg(nm + 'の' + R('花', 'はな') + '：' + exKeys().map(k => EX_NAME[k] + '→' + EX_TXT[k](p)).join('、')); return; }
     const pa = exPolAt(p);
     if (pa == null || EX.day < pa) setMsg('💤 ' + nm + 'の' + R('花', 'はな') + 'は、めしべの' + R('先', 'さき') + 'に' + R('花粉', 'かふん') + 'がついていない（' + R('受粉', 'じゅふん') + 'していない）' + (EX.day >= 3 ? '。めしべのもとは、ふくらまずにかれていく' : ''));
     else setMsg('🌱 ' + nm + 'の' + R('花', 'はな') + '：' + exReason(p).join('。') + (EX.day >= 3 ? '。めしべのもとがふくらんで' + R('実', 'み') + 'になっていくよ' : ''));
@@ -1545,14 +1560,15 @@ requestAnimationFrame(loop);
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '', last = '';   // いま動かしている指と、その種類（指・ペン・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = last; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    if (type === 'pointerdown') last = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; return; }   // 前の指は もう はなれている
     e.stopImmediatePropagation();
   }, true);
 })();

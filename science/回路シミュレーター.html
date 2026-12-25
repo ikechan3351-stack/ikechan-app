@@ -21,7 +21,10 @@
     font-size: 0.85rem;
     color: #1565c0;
     text-decoration: none;
-    margin-bottom: 4px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: -10px 0 -6px;
   }
   h1 {
     margin: 4px 0 2px;
@@ -115,6 +118,7 @@
     background: #e8f5e9;
     border-radius: 10px;
     padding: 7px 12px;
+    min-height: 44px;
     font-size: 0.85rem;
     font-weight: bold;
     color: #2e7d32;
@@ -386,6 +390,8 @@
       if (maxB > 2) msg += ' とっても明るい!';
       else if (maxB < 0.45) msg += ' ちょっと暗いね…';
       statusEl.textContent = msg;
+    } else if (Math.max(0, ...sim.bulbB.values()) > 0.001) {
+      statusEl.textContent = '電流は流れているけれど、とても小さいので、豆電球がほとんど光らないよ。';
     } else if (hasBatt && hasBulb && offSwitch) {
       statusEl.textContent = 'スイッチがOFFだよ。スイッチをもう一回タップしてONにしよう!';
     } else if (hasBatt && hasBulb) {
@@ -503,6 +509,7 @@
       if (k) {
         const e = edges.get(k);
         if (!e) edges.set(k, { type: 'wire' });
+        else if (e.type === 'switch') e.on = !e.on;      // スイッチは、どう線をえらんでいてもON/OFFできる
         else if (e.type === 'wire') edges.delete(k);
         rebuild();
       }
@@ -514,6 +521,8 @@
           if (tool === 'battery') e.pol = -e.pol;        // +−を反転
           else if (tool === 'switch') e.on = !e.on;      // ON/OFF
           else if (tool === 'bulb') edges.delete(k);     // もう一回タップでけす
+        } else if (e && e.type === 'switch') {
+          e.on = !e.on;      // ほかの部品をえらんでいても、スイッチはON/OFFする（けすときは、けしゴム）
         } else {
           if (tool === 'battery') edges.set(k, { type: 'battery', pol: 1 });
           else if (tool === 'bulb') edges.set(k, { type: 'bulb' });
@@ -604,13 +613,14 @@
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
   let finger = null;   // いま動かしている指
+  let kind = '', down = '';   // 動かしている物の種類と、さいごにさわった物の種類（指・ペン・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = down; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') down = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; down = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの手のひらは無視する）
     e.stopImmediatePropagation();
   }, true);
 })();

@@ -16,7 +16,7 @@
     align-items: center;
     min-height: 100vh;
   }
-  .back-link { align-self: flex-start; font-size: 0.85rem; color: #c5cae9; text-decoration: none; margin-bottom: 4px; }
+  .back-link { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 0.85rem; color: #c5cae9; text-decoration: none; margin: -10px 0 -6px; }
   h1 { margin: 2px 0; font-size: 1.5rem; color: #fff; text-align: center; }
   .subtitle { margin: 0 0 10px; font-size: 0.88rem; color: #c5cae9; text-align: center; }
   .panel { width: 100%; max-width: 800px; display: flex; flex-direction: column; gap: 10px; }
@@ -28,20 +28,22 @@
   .dir-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; align-items: center; }
   .dir-btn {
     border: 2px solid #9fa8da; background: #fff; border-radius: 12px;
-    padding: 7px 20px; font-size: 1.05rem; font-weight: bold; color: #333;
+    padding: 7px 20px; min-height: 44px; font-size: 1.05rem; font-weight: bold; color: #333;
     cursor: pointer; touch-action: manipulation;
   }
   .dir-btn.active { background: #303f9f; border-color: #303f9f; color: #fff; }
 
-  .sliders { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .sliders { display: grid; grid-template-columns: 1fr 1fr; margin-top: 4px; }
+  .sliders .wide { grid-column: 1 / -1; }
+  @media (max-width: 640px) { .sliders { grid-template-columns: 1fr; } }
   .sl-row { display: flex; align-items: center; gap: 10px; }
-  .sl-row .lbl { width: 90px; font-size: 0.9rem; font-weight: bold; color: #303f9f; text-align: right; }
-  .sl-row input[type=range] { flex: 1; accent-color: #303f9f; }
+  .sl-row .lbl { width: 60px; font-size: 0.9rem; font-weight: bold; color: #303f9f; text-align: right; }
+  .sl-row input[type=range] { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: #303f9f; touch-action: pan-y; }
   .sl-row .val { width: 84px; font-size: 0.95rem; font-weight: bold; color: #1a237e; }
   .btn-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
   .play-btn {
     border: none; background: #303f9f; color: #fff; border-radius: 12px;
-    padding: 8px 22px; font-size: 0.95rem; font-weight: bold; cursor: pointer; touch-action: manipulation;
+    padding: 8px 22px; min-height: 44px; font-size: 0.95rem; font-weight: bold; cursor: pointer; touch-action: manipulation;
   }
   .play-btn.sub { background: #e8eaf6; color: #303f9f; }
   .opts { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; font-size: 0.85rem; margin-top: 8px; }
@@ -79,7 +81,7 @@
     <div class="sliders">
       <div class="sl-row"><span class="lbl">月</span><input type="range" id="slM" min="1" max="12" step="1" value="7"><span class="val" id="valM">7月</span></div>
       <div class="sl-row"><span class="lbl">日</span><input type="range" id="slD" min="1" max="31" step="1" value="15"><span class="val" id="valD">15日</span></div>
-      <div class="sl-row"><span class="lbl">時こく</span><input type="range" id="slT" min="18" max="29.75" step="0.25" value="21"><span class="val" id="valT">21:00</span></div>
+      <div class="sl-row wide"><span class="lbl">時こく</span><input type="range" id="slT" min="18" max="29.75" step="0.25" value="21"><span class="val" id="valT">21:00</span></div>
     </div>
     <div class="btn-row">
       <button class="play-btn" id="btnPlay">▶ 時間をうごかす</button>
@@ -106,6 +108,7 @@
       <li><b>月をかえる</b>と、同じ時こくでも見える星座がかわるよ(夏:さそり座・夏の大三角、冬:オリオン座・冬の大三角)。</li>
       <li>星の<b>大きさは明るさ</b>(1等星は大きく)、<b>色のちがい</b>もほんもの(ベテルギウス・アンタレスは赤っぽい、リゲル・ベガは青白い)。</li>
       <li>星にマウス(指)をのせると名前が出るよ。場所は日本(北緯35度)から見た本物の計算だよ。</li>
+      <li>※じっさいとのちがい:丸い空を平らな絵にしているので、空の高い所や画面のはしの星座は、少し大きく見えるよ。</li>
     </ul>
   </div>
 
@@ -197,16 +200,30 @@
     const az = (A * 180 / Math.PI + 180 + 360) % 360;
     return { alt: alt * 180 / Math.PI, az };
   }
-  // 画面座標へ(見ている方角の中心 ±60度、高度 -5〜85度)
+  // 画面座標へ(平射図法:星座の形がくずれない図のかき方)
+  // 見ている方角の、高さ30度の所を図の中心にする。真上を少しこえた所まで見える。
+  const C0 = 30 * Math.PI / 180, K = 450, Y0 = 330;   // 中心の高さ、図の大きさ、中心の画面上のたて位置
   function project(p) {
-    const rel = ((p.az - st.az + 540) % 360) - 180;
-    if (Math.abs(rel) > 62 || p.alt < -6 || p.alt > 86) return null;
-    return { x: W / 2 + rel / 55 * (W / 2 - 20), y: (85 - p.alt) / 91 * (H - 60) + 8 };
+    const a = p.alt * Math.PI / 180, d = (p.az - st.az) * Math.PI / 180;
+    const z = Math.sin(C0) * Math.sin(a) + Math.cos(C0) * Math.cos(a) * Math.cos(d);
+    if (p.alt < -6 || z < -0.2) return null;          // 地平線の下と、うしろの空はかかない
+    const k = K / (1 + z);
+    const x = W / 2 + k * Math.cos(a) * Math.sin(d);
+    const y = Y0 - k * (Math.cos(C0) * Math.sin(a) - Math.sin(C0) * Math.cos(a) * Math.cos(d));
+    return { x, y, alt: p.alt };
   }
+  // 画面の中に見えているか
+  const inView = (p) => p && p.alt > 0 && p.x > 0 && p.x < W && p.y > 0;
   const magR = (m) => m < 0 ? 6.5 : m < 1 ? 5.5 : m < 2 ? 4.3 : m < 3 ? 3 : m < 4 ? 2 : 1.4;
 
   // ===== 描画 =====
   function draw() {
+    // その月にない日(2月31日など)は、月の終わりの日にする
+    const lastDay = new Date(YEAR, st.m, 0).getDate();
+    $('slD').max = lastDay;
+    if (st.d > lastDay) st.d = lastDay;
+    $('slD').value = st.d;
+
     const pos = {};
     for (const k in S) pos[k] = project(altAz(S[k].ra, S[k].dec));
 
@@ -230,7 +247,7 @@
     if ($('chkTri').checked) {
       for (const t of TRIANGLES) {
         const ps = t.stars.map(k => pos[k]);
-        if (ps.every(p => p)) {
+        if (ps.every(p => p) && ps.some(inView)) {
           for (let i = 0; i < 3; i++) {
             const a = ps[i], b = ps[(i + 1) % 3];
             out += `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="#ffd54f" stroke-width="1.5" stroke-dasharray="6 6" opacity="0.8"/>`;
@@ -243,37 +260,45 @@
     // 星
     for (const k in S) {
       const p = pos[k];
-      if (!p || p.y > H - 52) continue;
+      if (!inView(p)) continue;
       const s = S[k];
       const r = magR(s.mag), col = COLORS[s.col];
       if (s.mag < 1.5) out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r * 2.2}" fill="${col}" opacity="0.16"/>`;
       out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="${col}" data-name="${s.name || ''}" data-key="${k}"><title>${s.name || ''}</title></circle>`;
       if (k === 'pol') out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r + 5}" fill="none" stroke="#fff59d" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.9"/>`;
       if ($('chkNames').checked && s.name) {
-        out += `<text x="${p.x.toFixed(1)}" y="${(p.y - r - 6).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="bold" fill="#ffe082">${s.name}</text>`;
+        const hw = s.name.length * 6.5 + 4;           // 名前が画面のはしで切れないようにする
+        const nx = Math.max(hw, Math.min(W - hw, p.x)), ny = p.y - r - 6 < 14 ? p.y + r + 16 : p.y - r - 6;
+        out += `<text x="${nx.toFixed(1)}" y="${ny.toFixed(1)}" text-anchor="middle" font-size="13" font-weight="bold" fill="#ffe082">${s.name}</text>`;
       }
     }
     // 星座名
     if ($('chkLines').checked) {
       for (const c of CONSTS) {
         const p = pos[c.anchor];
-        if (p && p.y < H - 60) out += `<text x="${(p.x + (c.dx || 0)).toFixed(1)}" y="${(p.y + c.dy).toFixed(1)}" text-anchor="middle" font-size="14" fill="#9fa8da">${c.name}</text>`;
+        if (!inView(p)) continue;
+        const hw = c.name.length * 7 + 4;
+        const nx = Math.max(hw, Math.min(W - hw, p.x + (c.dx || 0))), ny = p.y + c.dy < 14 ? p.y + 30 : p.y + c.dy;
+        out += `<text x="${nx.toFixed(1)}" y="${ny.toFixed(1)}" text-anchor="middle" font-size="14" fill="#9fa8da">${c.name}</text>`;
       }
     }
-    // 地面
-    const gy = (85 - 0) / 91 * (H - 60) + 8;   // 高度0度の高さ
-    out += `<path d="M0,${H} L0,${gy + 18} Q100,${gy - 6} 200,${gy + 12} T400,${gy + 10} T600,${gy + 14} T800,${gy + 8} L${W},${H} Z" fill="#0a1408"/>`;
-    out += `<rect x="0" y="${H - 44}" width="${W}" height="44" fill="#0a1408"/>`;
+    // 地面(高さ0度の線の下)。広い空を1まいの絵にしているので、地平線は左右のはしほど上に見える
+    let ground = `M-20,${H}`;
+    for (let d = -88; d <= 88; d += 4) {
+      const g = project({ alt: 0, az: st.az + d });
+      ground += ` L${g.x.toFixed(1)},${g.y.toFixed(1)}`;
+    }
+    out += `<path d="${ground} L${W + 20},${H} Z" fill="#0a1408"/>`;
     const dirName = { 0: '北', 90: '東', 180: '南', 270: '西' }[st.az];
     out += `<text x="${W / 2}" y="${H - 14}" text-anchor="middle" font-size="26" font-weight="bold" fill="#aed581">${dirName}</text>`;
     // 左右の方角も小さく
     const sub = { 0: ['西', '東'], 90: ['北', '南'], 180: ['東', '西'], 270: ['南', '北'] }[st.az];
-    out += `<text x="30" y="${H - 14}" font-size="16" fill="#7cb342">${sub[0]}</text>
-      <text x="${W - 30}" y="${H - 14}" text-anchor="end" font-size="16" fill="#7cb342">${sub[1]}</text>`;
+    out += `<text x="16" y="${H - 112}" font-size="18" font-weight="bold" fill="#7cb342">${sub[0]}</text>
+      <text x="${W - 16}" y="${H - 112}" text-anchor="end" font-size="18" font-weight="bold" fill="#7cb342">${sub[1]}</text>`;
 
     $('sky').innerHTML = out;
 
-    const hh = Math.floor(st.t), mm = Math.round((st.t - hh) * 60);
+    const q = Math.round(st.t * 60), hh = Math.floor(q / 60), mm = q % 60;   // 先に分に直すと「21:60」にならない
     const tstr = hh < 24 ? `${hh}:${String(mm).padStart(2, '0')}` : `よく朝 ${hh - 24}:${String(mm).padStart(2, '0')}`;
     $('nowLine').textContent = `${st.m}月${st.d}日 ${tstr} の ${dirName}の空`;
     $('valM').textContent = st.m + '月';
@@ -297,9 +322,12 @@
     st.playing = !st.playing;
     $('btnPlay').textContent = st.playing ? '⏸ とめる' : '▶ 時間をうごかす';
     if (st.playing) {
-      const tick = () => {
+      let last = 0;
+      const tick = (now) => {
         if (!st.playing) return;
-        st.t += 0.02;
+        const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;   // 画面の書きかえの速さがちがう機械でも、同じ速さで動かす
+        last = now;
+        st.t += dt * 1.2;
         if (st.t > 29.75) st.t = 18;
         $('slT').value = st.t;
         draw();
@@ -315,11 +343,12 @@
   });
   $('btnNow').addEventListener('click', () => {
     const now = new Date();
-    st.m = now.getMonth() + 1; st.d = now.getDate();
     let t = now.getHours() + now.getMinutes() / 60;
-    if (t < 18) t = t < 6 ? t + 24 : 21;   // 昼間は21時にしておく
+    if (t < 6) { t += 24; now.setDate(now.getDate() - 1); }   // 夜中は「前の日の夜のつづき(よく朝)」にする
+    else if (t < 18) t = 21;   // 昼間は21時にしておく
+    st.m = now.getMonth() + 1; st.d = now.getDate();
     st.t = Math.min(29.75, Math.round(t * 4) / 4);
-    $('slM').value = st.m; $('slD').value = st.d; $('slT').value = st.t;
+    $('slM').value = st.m; $('slT').value = st.t;
     draw();
   });
 

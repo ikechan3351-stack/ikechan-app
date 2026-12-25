@@ -26,7 +26,7 @@
     display: flex; flex-direction: column; align-items: center; min-height: 100vh;
     font-size: 18px; color: #333;
   }
-  .back-link { align-self: flex-start; font-size: 16px; color: #558b2f; text-decoration: none; margin-bottom: 4px; }
+  .back-link { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; color: #558b2f; text-decoration: none; margin: -10px 0 -6px; }
   h1 { margin: 2px 0; font-size: 1.5rem; color: #33691e; text-align: center; }
   .subtitle { margin: 0 0 6px; color: #558b2f; text-align: center; }
   .panel { width: 100%; max-width: 820px; display: flex; flex-direction: column; gap: 10px; }
@@ -40,7 +40,7 @@
   }
   .tab.active { background: #558b2f; border-color: #558b2f; color: #fff; }
 
-  canvas { display: block; width: 100%; touch-action: none; border-radius: 8px; }
+  canvas { display: block; width: 100%; touch-action: manipulation; border-radius: 8px; }   /* タップだけなので、絵の上からでもスクロールできるように */
   #cv { aspect-ratio: 640 / 400; }
 
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin-top: 6px; }
@@ -213,7 +213,7 @@ function dot(x, y, r) {
   ctx.fillStyle = '#1e88e5'; ctx.strokeStyle = '#0d47a1'; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.arc(x, y, r || 3, 0, 6.28); ctx.fill(); ctx.stroke();
 }
-function setMsg(html) { $('msg').innerHTML = html || '&nbsp;'; }
+function setMsg(html) { $('msg').innerHTML = html ? '<span>' + html + '</span>' : '&nbsp;'; }   // span で包むと、ふりがなの所で行がおかしく切れない
 function roundRect(x, y, w, h, r) {
   const c = ctx;
   c.beginPath();
@@ -397,6 +397,7 @@ $('btnDay').onclick = () => {
 $('btnRec').onclick = () => {
   const d = Math.floor(EV.day + 1e-6);
   if (d === 0) { setMsg(R('日', 'ひ') + 'にちを' + R('進', 'すす') + 'めてから' + R('記録', 'きろく') + 'しよう'); return; }
+  if (Worksheet.getRecords().some(r => r.day === d)) { setMsg(d + R('日目', 'にちめ') + 'の' + R('記録', 'きろく') + 'は、もうあるよ。' + R('日', 'ひ') + 'にちを' + R('進', 'すす') + 'めてみよう'); return; }
   const rec = { day: d };
   BOXES.forEach(b => rec[b.key] = Math.round(loss(b, d)));
   Worksheet.addRecord(rec);
@@ -430,6 +431,13 @@ function dewStep(dt) {
     d.r = Math.min(6.5, d.r + dt * sp * k * 0.9);
     if (d.r > 5.5 && d.vy === 0 && Math.random() < dt * sp * 0.3) d.vy = 20;   // 大きくなると、流れ落ちる
     if (d.vy) { d.y += d.vy * dt * sp; if (d.y > CUP.bot - 2) { DW.drops.splice(i, 1); DW.puddle = Math.min(70, DW.puddle + 1.2); } }
+  }
+  // 水てきができないほどあたたかいときは、ついていた水てきが小さくなって消える（虫めがねの中も）
+  if (k === 0) {
+    DW.drops.forEach(d => d.r -= dt * sp * 0.6);
+    DW.drops = DW.drops.filter(d => d.r > 0.5);
+    DW.wall.forEach(w => { w.dry = (w.dry || 0) + dt * sp * 4; while (w.dry >= 1 && w.n > 0) { w.dry--; w.n--; } });
+    DW.wall = DW.wall.filter(w => w.n > 0);
   }
   // ----- 虫めがねの中 -----
   const Z = ZOOM, wallR = Z.wall + Z.ww;
@@ -578,7 +586,7 @@ function drawDew(t) {
   label('ガラス', Z.wall + Z.ww / 2, Z.cy + Z.r - 18, '#455a64', 12);
   label('空気（水じょう気がまざっている）', Z.cx + 60, Z.cy - Z.r + 26, '#0d47a1', 13);
   if (DW.wall.length) label('水てき', wallR + 34, DW.wall[0].y, '#1565c0', 13);
-  if (k === 0) label('コップがあまり冷たくないので、水てきにならない', Z.cx + 20, Z.cy + Z.r - 44, '#bf360c', 12);
+  if (k === 0) label('冷たくないので、水てきにならない', Z.cx + 20, Z.cy + Z.r - 44, '#bf360c', 12);
   if (DW.ink) label('■ 色のもと', Z.cx - Z.r * 0.55, Z.cy + Z.r * 0.72, '#6a1b9a', 13);
 }
 function setCupT(T) {
@@ -791,7 +799,7 @@ $('btnArrow').onclick = () => {
   $('btnArrow').classList.toggle('active', CY.arrows);
   $('btnArrow').innerHTML = '➰ ' + R('矢印', 'やじるし') + (CY.arrows ? ' ON' : ' OFF');
 };
-cv.addEventListener('pointerdown', e => {
+cv.addEventListener('click', e => {
   const r = cv.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width * CW, y = (e.clientY - r.top) / r.height * CH;
   if (tab === 'cycle') {

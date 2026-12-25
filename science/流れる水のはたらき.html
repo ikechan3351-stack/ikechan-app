@@ -250,7 +250,7 @@
 // （長いことばから先に当てはめます。足りないことばは、ここに足してください）
 // =====================================================================
 const DICT_SRC = [
-  '{侵食|しんしょく}', '{運搬|うんぱん}', '{堆積|たいせき}', '{V字谷|ブイじこく}', '{扇状地|せんじょうち}', '{三角州|さんかくす}',
+  '{侵食|しんしょく}', '{運搬|うんぱん}', '{堆積|たいせき}', '{V字谷|ブイじこく}', '{扇状地|せんじょうち}', '{三角州|さんかくす}', '{三角|さんかく}',
   '{堤防|ていぼう}', '{砂防|さぼう}', '{洪水|こうずい}', '{河口|かこう}', '{川原|かわら}', '{上流|じょうりゅう}', '{中流|ちゅうりゅう}', '{下流|かりゅう}',
   '{流|なが}れる', '{流|なが}れ', '{流|なが}す', '{流|なが}し', '{流|なが}さ', '{流|なが}そ', '{水|みず}', '{土|つち}', '{石|いし}', '{砂|すな}', '{砂場|すなば}', '{池|いけ}',
   '{積|つ}もら', '{積|つ}もり', '{積|つ}もる', '{積|つ}もっ', '{運|はこ}ばれ', '{運|はこ}ぶ', '{運|はこ}ん', '{運|はこ}ば', '{曲|ま}がっ', '{曲|ま}がり', '{曲|ま}がる',
@@ -795,7 +795,7 @@ function drawSection(c, X, Y, W, H) {
   if (wl > -50) hi = Math.max(hi, wl);
   lo -= 0.35; hi += 0.35;
   const sc = Math.min((H - 70) / (hi - lo), 45);
-  const px = j => X + 14 + (W - 28) * j / (M - 1);
+  const px = j => X + W - 14 - (W - 28) * j / (M - 1);   // 左の図（上から見た図）と左右がそろう向き
   const py = z => Y + H - 14 - (z - lo) * sc;
   // 土
   c.beginPath(); c.moveTo(px(0), Y + H - 8);
@@ -841,7 +841,7 @@ function drawSection(c, X, Y, W, H) {
   // 外側・内側
   const k = SIM.G.kap[i];
   if (Math.abs(k) > 0.006) {
-    const outLeft = k > 0;   // 曲がりの中心が右（n の向き）にあれば、外側は左
+    const outLeft = k < 0;   // 曲がりの中心が n の向き（図の左）にあれば、外側は右
     label(c, '外側', outLeft ? X + 30 : X + W - 30, Y + H - 22, '#b71c1c', 14);
     label(c, '内側', outLeft ? X + W - 30 : X + 30, Y + H - 22, '#1b5e20', 14);
   } else label(c, 'まっすぐなところ', X + W / 2, Y + H - 20, '#555', 13);
@@ -975,7 +975,8 @@ $('slSlope').addEventListener('input', e => {
 });
 $('slWater').addEventListener('input', e => {
   FW.water = +e.target.value; $('vWater').innerHTML = J(WATERS[FW.water].name);
-  if (SIM.st.t > 0) setMsg(J('とちゅうで水の量を変えたよ。くらべる実験では、はじめから同じ量で流そう。'));
+  // 記録の条件と実験がずれないように、かたむきと同じく、変えたらはじめからにする
+  if (SIM.st.t > 0) resetFlow(J('水の量を「' + WATERS[FW.water].name + '」に変えたので、はじめからにしたよ。'));
 });
 document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => {
   FW.speed = +b.dataset.speed;
@@ -1224,7 +1225,7 @@ $('btnResetS').addEventListener('click', () => {
   setMsg(J('上流の石を、下流まで流してみよう。'));
 });
 document.querySelectorAll('[data-bmode]').forEach(b => b.addEventListener('click', () => {
-  BD.mode = b.dataset.bmode;
+  BD.mode = b.dataset.bmode; setTouch();
   document.querySelectorAll('[data-bmode]').forEach(x => x.classList.toggle('active', x === b));
   $('bendQuiz').classList.toggle('hidden', BD.mode !== 'bend');
   $('stoneCtl').classList.toggle('hidden', BD.mode !== 'stone');
@@ -1356,10 +1357,12 @@ function drawRainScene(c) {
   // 町の水（あふれたとき）：にごった水が家をのみこむ
   if (FL.town > 0.01) {
     const fy = ground - FL.town * U;
+    // 川の水が岸より下がったら、川の上には残さず、左右の陸の上だけにかく
+    const lands = lv < BANK ? [[12, L1], [L2, 388]] : [[12, 388]];
     c.fillStyle = 'rgba(120,90,60,0.72)';
-    c.fillRect(12, fy, 376, ground - fy);
+    lands.forEach(([a, b]) => c.fillRect(a, fy, b - a, ground - fy));
     c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 1.5;
-    for (let x = 16; x < 384; x += 22) { c.beginPath(); c.moveTo(x, fy + 4); c.quadraticCurveTo(x + 5, fy, x + 10, fy + 4); c.stroke(); }
+    for (let x = 16; x < 384; x += 22) { if (!lands.some(([a, b]) => x >= a && x + 10 <= b)) continue; c.beginPath(); c.moveTo(x, fy + 4); c.quadraticCurveTo(x + 5, fy, x + 10, fy + 4); c.stroke(); }
   }
   // 川の水
   const top = Math.min(lv, FL.levee ? LEVEE : BANK + 0.3);
@@ -1411,7 +1414,7 @@ function drawHydro(c, X, Y, W, H) {
   c.strokeStyle = '#90a4ae'; c.lineWidth = 1.5;
   c.beginPath(); c.moveTo(x0, y1); c.lineTo(x0, y0); c.lineTo(x1, y0); c.stroke();
   for (let m = 0; m <= 6; m += 2) label(c, m + 'm', x0 - 4, py(m), '#555', 11, 'right');
-  for (let t = 0; t <= 48; t += 12) label(c, t + '時間', px(t), y0 + 12, '#555', 11);
+  for (let t = 0; t <= 48; t += 12) label(c, t + '時間', t === 48 ? X + W - 3 : px(t), y0 + 12, '#555', 11, t === 48 ? 'right' : 'center');
   // 岸・てい防の高さ
   c.save(); c.setLineDash([6, 4]); c.lineWidth = 2;
   c.strokeStyle = '#6d4c41'; c.beginPath(); c.moveTo(x0, py(BANK)); c.lineTo(x1, py(BANK)); c.stroke();
@@ -1581,11 +1584,16 @@ document.querySelectorAll('[data-spot]').forEach(b => b.addEventListener('click'
 cv.addEventListener('pointerdown', e => {
   const p = cvPos(e);
   if (tab === 'flow') { if (pickSection(p)) { secDrag = true; cv.setPointerCapture(e.pointerId); } }
-  else if (tab === 'bend' && BD.mode === 'bend') {
+  else if (tab === 'bend' && BD.mode === 'stone') {
+    if (p.y < 160) { BD.drag = true; BD.run = false; $('btnStone').innerHTML = '▶ ' + J('石を流す'); cv.setPointerCapture(e.pointerId); BD.p = clamp((p.x - 40) / 560, 0, 1); }
+  }
+});
+// タップするだけの図は、画面を動かすときにまちがって反応しないように click で受ける
+cv.addEventListener('click', e => {
+  const p = cvPos(e);
+  if (tab === 'bend' && BD.mode === 'bend') {
     if (BD.hitA && Math.hypot(p.x - BD.hitA[0], p.y - BD.hitA[1]) < 26) setMsg(J('A（外側）：流れが速く、岸がけずられてがけになりやすい。'));
     else if (BD.hitB && Math.hypot(p.x - BD.hitB[0], p.y - BD.hitB[1]) < 26) setMsg(J('B（内側）：流れがおそく、石や砂が積もって川原になりやすい。'));
-  } else if (tab === 'bend' && BD.mode === 'stone') {
-    if (p.y < 160) { BD.drag = true; BD.run = false; $('btnStone').innerHTML = '▶ ' + J('石を流す'); cv.setPointerCapture(e.pointerId); BD.p = clamp((p.x - 40) / 560, 0, 1); }
   } else if (tab === 'view') {
     SPOTS.forEach((s, n) => { if (Math.hypot(p.x - s.at[0], p.y - s.at[1]) < 30) { VW.spot = n; showSpot(); } });
   }
@@ -1624,6 +1632,7 @@ document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () =>
   $('ctlBend').classList.toggle('hidden', tab !== 'bend');
   $('ctlRain').classList.toggle('hidden', tab !== 'rain');
   $('ctlView').classList.toggle('hidden', tab !== 'view');
+  setTouch();
   if (tab !== 'flow' && FW.run) setRun(false);
   if (tab !== 'rain' && FL.run) { FL.run = false; $('btnRain').innerHTML = '▶ ' + J('雨をふらせる'); }
   if (tab !== 'bend') { BD.run = false; $('btnStone').innerHTML = '▶ ' + J('石を流す'); }
@@ -1631,6 +1640,8 @@ document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () =>
 }));
 
 let lastTs = 0;
+// 図をドラッグする場面（①の断面・②の石）だけ、画面が動かないようにする
+function setTouch() { cv.style.touchAction = tab === 'flow' || (tab === 'bend' && BD.mode === 'stone') ? 'none' : 'manipulation'; }
 function loop(ts) {
   const dt = clamp((ts - lastTs) / 1000 || 0, 0, 0.05);
   lastTs = ts;
@@ -1664,14 +1675,15 @@ requestAnimationFrame(loop);
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '', last = '';   // いま動かしている指と、その種類（指・ペン・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = last; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    if (type === 'pointerdown') last = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; return; }   // 前の指は もう はなれている
     e.stopImmediatePropagation();
   }, true);
 })();
