@@ -50,7 +50,7 @@
   .kana-line .done { color: #fb8c00; }
   .roma-line {
     font-family: "SF Mono", Menlo, Consolas, monospace;
-    font-size: 1.7rem; letter-spacing: 1px; color: #9e9e9e; text-align: center; word-break: break-all;
+    font-size: 1.7rem; letter-spacing: 1px; color: #757575; text-align: center; word-break: break-all;
     min-height: 2.2rem;
   }
   .roma-line .done { color: #2e7d32; font-weight: bold; }
@@ -73,6 +73,7 @@
 
   .kb { display: flex; flex-direction: column; gap: 5px; align-items: center; padding: 4px 0 2px; }
   .kb-row { display: flex; gap: 5px; justify-content: center; }
+  .kb-row:nth-child(4) { margin-right: 49px; }   /* 本物と同じく、Zが AとSのあいだに来るように */
   .key {
     width: 44px; height: 44px; border-radius: 8px; border: 1px solid #d7ccc8;
     display: flex; align-items: center; justify-content: center; position: relative;
@@ -116,8 +117,14 @@
   @media (max-width: 620px) {
     .key { width: 30px; height: 34px; font-size: 0.85rem; }
     .key.space { width: 160px; }
+    .kb-row:nth-child(4) { margin-right: 35px; }
     .kana-line { font-size: 1.6rem; }
     .roma-line { font-size: 1.25rem; }
+  }
+  @media (max-width: 400px) {
+    .key { width: 27px; }
+    .kb-row { gap: 4px; }
+    .kb-row:nth-child(4) { margin-right: 31px; }
   }
 </style>
 </head>
@@ -169,7 +176,7 @@
     <ul>
       <li>画面のことばを、ローマ字でうちこもう。<b>次におすキーがオレンジ色に光る</b>よ。</li>
       <li>「し」は <b>si</b> でも <b>shi</b> でもOK!「ふ」は <b>hu</b> でも <b>fu</b> でもOK!</li>
-      <li>「っ」は次の音のさいしょの字を2回(きって → ki<b>tt</b>e)、「ん」は <b>nn</b>(ことばのとちゅうでは n 1回でもOK)。</li>
+      <li>「っ」は次の音のさいしょの字を2回(きって → ki<b>tt</b>e)、「ん」は <b>nn</b>(ことばのとちゅうでは n 1回でもOK。でも、次が「な行・や行・あいうえお」のときは <b>nn</b>)。</li>
       <li>キーボードの色は<b>ゆびのたんとう</b>だよ。人さしゆびを <b>F</b> と <b>J</b>(ぽっちのあるキー)におくのがきほん!</li>
       <li>うまくいかないときは、にゅうりょくモードが「半角英数」になっているかたしかめてね。</li>
     </ul>
@@ -295,6 +302,7 @@
   }
 
   function newRound() {
+    clearTimeout(st.nextId);
     st.list = shuffle([...WORDS[st.level]]).slice(0, ROUND_LEN[st.level]);
     st.wi = 0; st.miss = 0; st.hit = 0; st.startT = 0;
     clearInterval(st.timerId); st.timerId = null;
@@ -341,6 +349,7 @@
 
   function onChar(c) {
     if (st.state !== 'play') return;
+    if (st.ui >= st.units.length) { clearTimeout(st.nextId); loadWord(); }   // 「⭕」が出ているあいだに打った字は、次のことばの字にする
     if (!st.startT) {
       st.startT = Date.now();
       st.timerId = setInterval(() => {
@@ -355,7 +364,7 @@
         sndWord();
         st.wi++;
         if (st.wi >= st.list.length) { finish(); return; }
-        setTimeout(loadWord, 250);
+        st.nextId = setTimeout(loadWord, 250);
         renderDone();
         return;
       }
@@ -463,20 +472,21 @@
     $('imeWarn').classList.remove('show');
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
     const k = ev.key.toLowerCase();
-    if (k === ' ') { ev.preventDefault(); pressKey(' '); return; }
-    if (/^[a-z-]$/.test(k)) pressKey(k);
+    if (k === ' ') { ev.preventDefault(); if (!ev.repeat) pressKey(' '); return; }
+    if (!ev.repeat && /^[a-z-]$/.test(k)) pressKey(k);
   });
   $('overlay').addEventListener('pointerdown', () => { if (st.state !== 'play') newRound(); });
 
   // ===== UI =====
   document.querySelectorAll('.level-btn').forEach(b => b.addEventListener('click', () => {
+    b.blur();   // えらばれたままだと、Enterキーで1問目にもどってしまう
     st.level = +b.dataset.level;
     document.querySelectorAll('.level-btn').forEach(x => x.classList.toggle('active', x === b));
     newRound();
   }));
   $('chkRoma').addEventListener('change', () => { if (st.state === 'play') render(); });
   $('chkKb').addEventListener('change', () => { $('kb').style.display = $('chkKb').checked ? '' : 'none'; });
-  $('selStyle').addEventListener('change', () => { if (st.state === 'play') render(); });
+  $('selStyle').addEventListener('change', () => { $('selStyle').blur(); if (st.state === 'play') render(); });
 
   buildKb();
 })();

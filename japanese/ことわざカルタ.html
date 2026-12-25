@@ -73,7 +73,7 @@
   }
   .torifuda .first { color: #c62828; }
   .torifuda.small { font-size: 0.8rem; }       /* 10〜12文字 */
-  .torifuda.xsmall { font-size: 0.7rem; }      /* 13文字以上も1列におさめる */
+  .torifuda.xsmall { font-size: 0.75rem; line-height: 1.3; }      /* 13文字以上も1列におさめる */
   .torifuda:active { transform: scale(0.96); }
   .torifuda.taken { opacity: 0; pointer-events: none; transform: scale(1.25) rotate(8deg); }
   .torifuda.wrong-flash { animation: wshake 0.3s; border-color: #c62828; }
@@ -90,6 +90,10 @@
     font-family: "Hiragino Sans", sans-serif;
   }
   .overlay.hidden { display: none; }
+  .overlay-card .chip-row { position: relative; z-index: 6; }   /* はじめる前・クリア後も 種類を えらべるように */
+  .overlay .review { cursor: auto; }
+  .overlay-card { min-height: 290px; }
+  .overlay-card .overlay { padding-top: 58px; }
   .overlay .big { font-size: 1.6rem; font-weight: bold; color: #8b0000; }
   .overlay .stars { font-size: 2.1rem; letter-spacing: 6px; }
   .overlay .detail2 { font-size: 1rem; color: #444; line-height: 1.6; }
@@ -154,9 +158,13 @@ let vvAudio = null;
 function vvHas(text) { return typeof KOTOWAZA_VOICE !== 'undefined' && !!KOTOWAZA_VOICE[vvKey(text)]; }
 function vvStop() { if (vvAudio) { const a = vvAudio; vvAudio = null; a.onended = a.onerror = null; a.pause(); } }
 // 鳴らせたら true。とちゅうで 鳴らせなかったときは fallback() を よぶ
+// 読みを まちがえて いる 音声の 番号。つかわずに、よみがなを ブラウザの 声で よむ
+// （tools/build-voice.py の 読みは 直して ある。音声を 作り直すと 番号が かわり、あたらしい 音声が 自動で つかわれる）
+const VV_BAD = ['df29309c', 'a907f5b4', '08ad5b13'];
+const VV_YOMI = [['百聞は一見', 'ひゃくぶんはいっけん'], ['灯台下暗し', 'とうだいもとくらし'], ['井の中の蛙大海', 'いのなかのかわず、たいかい']];
 function vvPlay(text, onend, fallback) {
   vvStop();
-  if (!vvHas(text)) return false;
+  if (!vvHas(text) || VV_BAD.includes(KOTOWAZA_VOICE[vvKey(text)])) return false;
   const a = new Audio('kotowaza-voice/voice/' + KOTOWAZA_VOICE[vvKey(text)] + '.m4a');
   vvAudio = a;
   a.onended = () => { if (vvAudio === a) vvAudio = null; if (onend) onend(); };
@@ -256,7 +264,7 @@ function vvPlay(text, onend, fallback) {
   function ttsSay(text) {
     try {
       speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
+      const u = new SpeechSynthesisUtterance(VV_YOMI.reduce((t, [a, b]) => t.replace(a, b), text));
       u.lang = 'ja-JP'; u.rate = 0.95;
       speechSynthesis.speak(u);
     } catch (_) {}
@@ -283,8 +291,8 @@ function vvPlay(text, onend, fallback) {
           <span>のこり <span class="val" id="hudLeft">-</span>まい</span>
           <span>お手つき <span class="val" id="hudMiss">0</span></span>
           <span>タイム <span class="val" id="hudTime">0:00</span></span>
-          <label><input type="checkbox" id="chkVoice" checked> 読み上げ</label>
-          <label><input type="checkbox" id="chkSound" checked> 音</label>
+          <label><input type="checkbox" id="chkVoice" ${st.voiceOff ? '' : 'checked'}> 読み上げ</label>
+          <label><input type="checkbox" id="chkSound" ${st.soundOff ? '' : 'checked'}> 音</label>
         </div>
         <div class="yomi-card">
           <span class="yomi-label">よみふだ</span>
@@ -304,14 +312,16 @@ function vvPlay(text, onend, fallback) {
     document.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => {
       st.cat = b.dataset.cat; stopGame(); renderKaruta();
     }));
-    $('overlay').addEventListener('pointerdown', () => { if (!st.playing) newGame(); });
+    $('overlay').addEventListener('click', (ev) => { if (!st.playing && !ev.target.closest('#ovReview')) newGame(); });
+    $('chkVoice').addEventListener('change', (ev) => { st.voiceOff = !ev.target.checked; if (st.voiceOff) { vvStop(); try { speechSynthesis.cancel(); } catch (_) {} } });
+    $('chkSound').addEventListener('change', (ev) => { st.soundOff = !ev.target.checked; });
     $('btnSpeak').addEventListener('click', () => {
-      if (st.playing) speak(st.order[st.oi].m);
+      if (st.playing && !st.lock) speak(st.order[st.oi].m);
     });
   }
   function stopGame() {
     st.playing = false;
-    clearInterval(st.timerId);
+    clearInterval(st.timerId); clearTimeout(st.nextId);
     vvStop(); try { speechSynthesis.cancel(); } catch (_) {}
   }
   function newGame() {
@@ -356,8 +366,8 @@ function vvPlay(text, onend, fallback) {
       $('mark').className = 'mark ok';
       st.lock = true;
       st.oi++;
-      if (st.oi >= st.order.length) { setTimeout(finish, 600); }
-      else setTimeout(nextYomi, 900);
+      if (st.oi >= st.order.length) { st.nextId = setTimeout(finish, 600); }
+      else st.nextId = setTimeout(nextYomi, 900);
     } else {
       sndNG();
       st.miss++;
