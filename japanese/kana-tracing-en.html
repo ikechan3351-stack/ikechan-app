@@ -79,7 +79,7 @@
   .ji.haspic img { width: 86%; aspect-ratio: 1; object-fit: contain; margin-top: auto; pointer-events: none; }
   .ji.haspic:active { transform: translateY(2px); box-shadow: 0 0 0 3px #9ad7f0 inset; }
   .ji.haspic.done { background: #fff4f8; box-shadow: 0 0 0 3px var(--pink) inset, 0 3px 0 var(--pink); }
-  .table.pics .ji.empty { aspect-ratio: 3 / 4.4; }
+  .table.pics .ji { aspect-ratio: 3 / 4.4; min-height: 0; }   /* 絵の ない 字・あいた ますも 同じ 高さに して、段を そろえる */
   .ji.empty { visibility: hidden; }
   .ji.done { background: #fff; box-shadow: 0 0 0 3px var(--pink) inset; }
   .ji .stamp { position: absolute; right: -4px; top: -6px; font-size: clamp(.9rem, 2.2vw, 1.3rem); }
@@ -120,7 +120,7 @@
   .tab.glow { animation: glow 1s ease-in-out infinite alternate; }
   @keyframes glow { to { box-shadow: 0 0 0 4px var(--yellow); } }
   .wtitle { margin: 0; font-size: 1.3rem; font-weight: bold; text-align: center; min-height: 1.6em; }
-  .wbox { position: relative; width: min(100%, 58vh, 520px); aspect-ratio: 1; background: #fffdf8; border-radius: 18px; border: 4px solid #f6b9cf; touch-action: none; overflow: hidden; }
+  .wbox { position: relative; width: min(100%, 58vh, 520px); aspect-ratio: 1; background: #fffdf8; border-radius: 18px; border: 4px solid #f6b9cf; touch-action: none; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .wbox svg, .wbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .wbox canvas { touch-action: none; cursor: crosshair; }
   .guide { stroke: #f6cfdd; stroke-width: .6; stroke-dasharray: 2 2; }
@@ -174,6 +174,40 @@
   @keyframes pop { from { transform: scale(.2) rotate(-30deg); opacity: 0; } }
   .confetti { position: fixed; top: -20px; font-size: 1.6rem; pointer-events: none; animation: fall linear forwards; z-index: 10; }
   @keyframes fall { to { transform: translateY(110vh) rotate(540deg); } }
+
+  /* 先生モード：大きく（日本語版と 同じ） */
+  body.teacher .wbox { width: min(100%, 74vh, 760px); }
+  body.teacher .practice { grid-template-columns: minmax(0, 1fr) 300px; }
+  body.teacher .tab, body.teacher .btn { font-size: 1.3rem; }
+  body.teacher .wtitle { font-size: 1.7rem; }
+  /* 先生モードの 大きい 画面：ボタンを ますの 右に ならべ、スクロールなしで ぜんぶ 見えるように する */
+  @media (min-width: 961px) {
+    body.teacher .top, body.teacher .wrap { max-width: 1500px; }
+    body.teacher .practice .left { display: grid; grid-template-columns: minmax(0, 1fr) 200px; align-items: center; gap: 10px 14px; }
+    body.teacher .practice .left > * { grid-column: 1 / -1; }
+    body.teacher .practice .left .wbox { grid-column: 1; justify-self: end; width: min(100%, calc(100vh - 320px), 760px); min-width: 300px; }
+    body.teacher .practice .left .acts { grid-column: 2; grid-row: 3; flex-direction: column; flex-wrap: nowrap; gap: 14px; }
+    body.teacher .practice .left .acts .btn { padding: 12px 8px; word-break: keep-all; }
+  }
+  @media (min-width: 761px) {
+    /* ひとりで・えを けそう：低い 画面でも 下の ボタンまで 見えるように */
+    .wbox { width: min(100%, 58vh, calc(100vh - 340px), 520px); min-width: 300px; }
+    .wbox.erbox { width: min(100%, 58vh, calc(100vh - 370px), 520px); }
+  }
+
+  /* スマホ：1れつに する */
+  @media (max-width: 760px) {
+    .practice, body.teacher .practice { grid-template-columns: minmax(0, 1fr); }
+    .bunny .face { font-size: 2.2rem; }
+    .tab, body.teacher .tab { padding: 9px 11px; font-size: 1rem; }
+    .word { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
+    .word .em { font-size: 2.6rem; }
+    .word .pic { width: 84px; margin: 0; }
+    .word .thumbs { flex-direction: column; gap: 4px; margin: 0; }
+    .word .thumbs button { width: 36px; height: 36px; }
+    .word .w { font-size: 1.6rem; }
+    .wbox, body.teacher .wbox { width: min(100%, 56vh); }
+  }
 
   .credit { font-size: .75rem; color: #8a6a7a; text-align: center; padding: 6px 16px 14px; }
   .credit a { color: #8a6a7a; }
@@ -661,6 +695,72 @@ function showPractice(tab) {
   bindWrite(tab);
 }
 
+// 書いている 指（ペン）を 1本だけ えらんで おいかける。手のひらが 先に ついて いても 書けるように、
+// まだ 動いて いない うちに べつの 指が ついたら、先に 動きだした ほうを「書いている 指」に する。ペンは いつでも 指より ゆうせん
+//  h.ok()：いま 書いて よいか ／ h.down(点)・h.move(点たち)・h.up()：書きはじめ・とちゅう・おわり
+//  h.drop()：手のひらだった ときの やりなおし（まちがいに しない） ／ h.tap()：いまの 画は ちょんと さわるだけで よいか
+function trackStroke(cv, h) {
+  const FAR = 12;                                   // これだけ（px）動いたら「書いている」と みなす
+  let cur = null, rivals = [];
+  const pt = e => ({ clientX: e.clientX, clientY: e.clientY });
+  const ptsOf = e => { const l = e.getCoalescedEvents ? e.getCoalescedEvents() : []; return (l.length ? l : [e]).map(pt); };
+  const moved = (t, e) => (t.far = Math.max(t.far, Math.hypot(e.clientX - t.q[0].clientX, e.clientY - t.q[0].clientY))) >= FAR;
+  const use = t => { cur = t; rivals = []; h.down(t.q[0]); if (t.q.length > 1) h.move(t.q.slice(1)); };
+  cv.onpointerdown = e => {
+    e.preventDefault();
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (h.ok && !h.ok()) return;
+    const t = { id: e.pointerId, type: e.pointerType, far: 0, q: [pt(e)] };
+    if (cur && e.pointerType === 'pen' && cur.type !== 'pen') { h.drop(); cur = null; }
+    if (cur && (e.pointerType !== cur.type || cur.far >= FAR)) return;   // もう 書いている：2本めの 指・手のひらは むし
+    try { cv.setPointerCapture(t.id); } catch (x) {}
+    if (cur) rivals.push(t); else use(t);
+  };
+  cv.onpointermove = e => {
+    if (cur && e.pointerId === cur.id) { e.preventDefault(); if (moved(cur, e)) rivals = []; h.move(ptsOf(e)); return; }
+    const t = rivals.find(r => r.id === e.pointerId); if (!t) return;
+    e.preventDefault(); t.q.push(...ptsOf(e));
+    if (moved(t, e)) { h.drop(); use(t); }
+  };
+  const end = e => {
+    const cancel = e.type === 'pointercancel';
+    if (cur && e.pointerId === cur.id) {
+      const t = cur; cur = null;
+      if (t.far < FAR && rivals.length) { h.drop(); use(rivals.pop()); return; }   // 手のひらが はなれた：のこった 指へ
+      rivals = [];
+      if (cancel && t.far < FAR) h.drop(); else h.up();
+      return;
+    }
+    const t = rivals.find(r => r.id === e.pointerId); if (!t) return;
+    rivals = rivals.filter(r => r !== t);
+    if (!cancel && h.tap && h.tap()) { h.drop(); use(t); cur = null; h.up(); }
+  };
+  cv.onpointerup = end; cv.onpointercancel = end; cv.onlostpointercapture = end;
+}
+
+// 線の 進む じゅんばんを くらべて、おわりから 書いた（向きが ぎゃくの）線かどうかを しらべる。
+// まんなかを そろえてから くらべるので、書いた ばしょが ずれていても 向きだけが わかる
+function isBackward(drawn, ref) {
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const pick9 = line => {                            // 線の 上の 9つの 点（長さで 8とうぶん）
+    const sum = [0]; for (let i = 1; i < line.length; i++) sum.push(sum[i - 1] + d(line[i - 1], line[i]));
+    const total = sum[sum.length - 1];
+    const ps = Array.from({ length: 9 }, (_, j) => {
+      const goal = total * j / 8; let i = 1; while (i < line.length - 1 && sum[i] < goal) i++;
+      const len = sum[i] - sum[i - 1], r = len ? (goal - sum[i - 1]) / len : 0;
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * r, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * r];
+    });
+    const cx = ps.reduce((s, p) => s + p[0], 0) / 9, cy = ps.reduce((s, p) => s + p[1], 0) / 9;
+    return { total, ps: ps.map(p => [p[0] - cx, p[1] - cy]) };
+  };
+  if (drawn.length < 2) return false;
+  const a = pick9(drawn), b = pick9(ref);
+  if (d(ref[0], ref[ref.length - 1]) < 8 && b.total > 25 && b.total < 60) return false;   // 「゜」の 小さい まるは どちら まわりでも よい
+  let fwd = 0, back = 0;
+  a.ps.forEach((p, i) => { fwd += d(p, b.ps[i]); back += d(a.ps[8 - i], b.ps[i]); });
+  return back < fwd * .9;
+}
+
 const bubble = t => { const b = view.querySelector('#bubble'); if (b) b.textContent = t; };
 let pad = null;
 
@@ -717,10 +817,10 @@ function bindWrite(firstTab) {
   }
 
   // 書いた線を うけとる キャンバス
-  function makeCanvas(onStroke) {
+  function makeCanvas(onStroke, isTap) {
     const cv = document.createElement('canvas'); box.appendChild(cv);
     const ctx = cv.getContext('2d');
-    let pts = null, pid = null, fadeT = 0, dpr = 1, ink = PENS[store.pen][0];
+    let pts = null, fadeT = 0, dpr = 1, ink = PENS[store.pen][0];
     // キャンバスの 大きさを 見えている 大きさに あわせる。画面の 大きさや ズームが かわったら つくりなおす
     // （まえは 作った しゅんかんの 大きさで きめていたので、ずれると 線が ぼやけたり 消えたり していた）
     const fit = () => {
@@ -735,29 +835,16 @@ function bindWrite(firstTab) {
     const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     const wipe = () => { clearTimeout(fadeT); cv.style.transition = ''; cv.style.opacity = ''; ctx.clearRect(0, 0, cv.width / dpr, cv.height / dpr); ctx.beginPath(); };
     // 線は 1本の パスに ためずに、点と点の あいだを その場で かく（Chromebook で 線が とぎれたり 消えたり しないように）
-    const seg = (a, b) => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); };
+    const seg = (a, b) => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0] + (a === b ? .01 : 0), b[1]); ctx.stroke(); };
     fit();
     if (window.ResizeObserver) new ResizeObserver(fit).observe(cv); else window.addEventListener('resize', fit);
-    cv.onpointerdown = e => {
-      e.preventDefault();
-      if (pid !== null) return;                       // 2本めの ゆび・てのひらは むし
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      fit(); wipe();                                  // まちがいの 線が のこっていたら けす
-      pid = e.pointerId; try { cv.setPointerCapture(pid); } catch (x) {}
-      pts = [at(e)]; seg(pts[0], pts[0]);
-    };
-    cv.onpointermove = e => {
-      if (!pts || e.pointerId !== pid) return;
-      e.preventDefault();
-      const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-      for (const ev of (list.length ? list : [e])) { const p = at(ev), q = pts[pts.length - 1]; if (dist(p, q) < 0.5) continue; seg(q, p); pts.push(p); }
-    };
-    const end = e => {
-      if (!pts || (e && e.pointerId !== pid)) return;
-      const p = pts; pts = null; pid = null;
-      const b = cv.getBoundingClientRect(); onStroke(p.map(q => [q[0] / b.width * 109, q[1] / b.height * 109]));
-    };
-    cv.onpointerup = end; cv.onpointercancel = end; cv.onlostpointercapture = end;
+    trackStroke(cv, {
+      down: e => { fit(); wipe(); pts = [at(e)]; seg(pts[0], pts[0]); },   // まちがいの 線が のこっていたら けしてから
+      move: list => { if (pts) list.forEach(e => { const p = at(e), q = pts[pts.length - 1]; if (dist(p, q) < 0.5) return; seg(q, p); pts.push(p); }); },
+      up: () => { if (!pts) return; const p = pts, b = cv.getBoundingClientRect(); pts = null; onStroke(p.map(q => [q[0] / b.width * 109, q[1] / b.height * 109])); },
+      drop: () => { pts = null; wipe(); },
+      tap: isTap
+    });
     return {
       clear: wipe,
       // まちがえた 線は すぐに けさず、すこし みせてから うすく きえる
@@ -795,9 +882,10 @@ function bindWrite(firstTab) {
     const endOk = dist(drawn[drawn.length - 1], ref[ref.length - 1]) < tol + 7;
     const cover = ref.filter(q => near(q, drawn) < tol).length / ref.length;
     const stray = drawn.filter(q => near(q, ref) > tol + 8).length / drawn.length;
-    // 向きが ぎゃく（おわりから 書いた）かどうか
-    const reversed = dist(drawn[0], ref[ref.length - 1]) < tol + 5 && dist(drawn[drawn.length - 1], ref[0]) < tol + 7 && cover > 0.6;
-    return { ok: startOk && endOk && cover > 0.68 && stray < 0.28 && len > L * 0.5, reversed, shapeOk: cover > 0.6 && stray < 0.3 };
+    // 向きが ぎゃく（おわりから 書いた）かどうか。短い 画は はじめと おわりが 近いので、進む じゅんばんで しらべる
+    const back = isBackward(drawn, ref);
+    const reversed = back && dist(drawn[0], ref[ref.length - 1]) < tol + 5 && dist(drawn[drawn.length - 1], ref[0]) < tol + 7 && cover > 0.6;
+    return { ok: !back && startOk && endOk && cover > 0.68 && stray < 0.28 && len > L * 0.5, reversed, shapeOk: cover > 0.6 && stray < 0.3 };
   }
 
   // ☝️ なぞる ／ ✍️ かく（どちらも 1画ずつ、書きじゅんどおりか しらべる）
@@ -817,7 +905,7 @@ function bindWrite(firstTab) {
     const placeDot = () => { if (cur < paths.length) { const q = paths[cur].getPointAtLength(0); dot.setAttribute('cx', q.x); dot.setAttribute('cy', q.y); } };
     const showHint = () => { const p = paths[cur]; p.style.display = ''; p.setAttribute('class', 'stk hint'); };
     pad = makeCanvas(drawn => {
-      if (cur >= paths.length) return;
+      if (cur >= paths.length) { pad.clear(); return; }   // かんせいした あとの 線は のこさない
       const r = match(drawn, paths[cur], tol);
       if (r.ok) {
         const p = paths[cur]; p.style.display = ''; p.setAttribute('class', 'stk ink'); p.style.stroke = PENS[store.pen][0];
@@ -835,9 +923,9 @@ function bindWrite(firstTab) {
       else if (!isTrace && miss === 1) msg.textContent = `So close! Try stroke ${cur + 1} again`;
       else msg.textContent = isTrace ? (miss >= 2 ? 'Start at the ● and slowly trace along the orange line' : 'So close! Try again from the ●') : (miss === 2 ? 'Start writing from the ●' : 'Use the orange dotted line as a hint');
       // かく：まちがえるたびに ヒントを ふやす（1回め：ことばだけ → 2回め：●を出す → 3回め：てんせん）
-      if (!isTrace) { if (miss >= 2) { placeDot(); showDot(true); } if (miss >= 3) showHint(); }
+      if (!isTrace) { if (miss >= 2 || (r.reversed && other < 0)) { placeDot(); showDot(true); } if (miss >= 3) showHint(); }
       bubble(other >= 0 ? 'Want to check the stroke order again? Tap “Watch”.' : 'It’s OK. Take your time.');
-    });
+    }, () => cur < paths.length && paths[cur].getTotalLength() < 4);
     placeDot(); showDot(isTrace);
     acts.innerHTML = `<button class="btn" id="wRe">🔄 Start over</button>` +
       (isTrace ? `<button class="btn" id="wNext">✍️ Write it yourself</button>` : `<button class="btn" id="wModel">👀 Peek at the model</button>`);
@@ -1021,11 +1109,11 @@ function showErase(row, k, round = 0) {
   fit();
   const ro = window.ResizeObserver ? new ResizeObserver(fit) : null; if (ro) ro.observe(cv);
   // さわっている あいだ 3びょうごとに 声（うごかさずに おさえていても なる）
-  const tick = setInterval(() => { if (pid !== null && !busy) traceSay(); }, 200);
+  const tick = setInterval(() => { if (touching && !busy) traceSay(); }, 200);
   cleanup = () => { alive = false; timers.forEach(clearTimeout); clearInterval(tick); if (ro) ro.disconnect(); stopTraceVoice(); };
 
   const at = e => { const b = cv.getBoundingClientRect(); const x = e.clientX - b.left, y = e.clientY - b.top; return [x / b.width * 109, y / b.height * 109, x, y]; };
-  let pid = null, last = null, live = false, off = false, got = false, start = null;
+  let touching = false, last = null, live = false, off = false, got = false, start = null;
   function eat(p) {
     while (cur < stk.length && idx < stk[cur].length && dist(p, stk[cur][idx]) < 9) {
       stk[cur][idx].el.classList.add('gone'); idx++; got = true;
@@ -1038,32 +1126,28 @@ function showErase(row, k, round = 0) {
     if (cur >= stk.length) roundDone();
     else say(`Stroke ${cur} done! Next, start at the ●`, 'ok');
   }
-  cv.onpointerdown = e => {
-    e.preventDefault();
-    if (pid !== null || busy || cur >= stk.length) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    traceSay(); fit(); wipe(); pid = e.pointerId; try { cv.setPointerCapture(pid); } catch (x) {}
+  const downAt = e => {
+    traceSay(); fit(); wipe(); touching = true;
     const p = at(e); last = start = p; got = false; off = false;
     // ● の 近く（けした ところの おわりの ほうから でも よい）から はじめたら けせる
     live = dist(p, stk[cur][idx]) < 11 || (idx > 0 && offBy(p) < 9);
-    ctx.beginPath(); ctx.moveTo(p[2], p[3]); ctx.lineTo(p[2], p[3]); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p[2], p[3]); ctx.lineTo(p[2] + .01, p[3]); ctx.stroke();
     if (live) eat(p);
   };
-  cv.onpointermove = e => {
-    if (e.pointerId !== pid) return;
-    e.preventDefault();
-    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-    for (const ev of (evs.length ? evs : [e])) {
-      const p = at(ev);
-      ctx.beginPath(); ctx.moveTo(last[2], last[3]); ctx.lineTo(p[2], p[3]); ctx.stroke(); last = p;
-      if (!live || off || cur >= stk.length) continue;
-      if (offBy(p) > 13) { off = true; sfx.miss(); say('You went off the line. Continue from the ●', 'try'); continue; }
-      eat(p);
+  const moveTo = e => {
+    const p = at(e), from = last;
+    ctx.beginPath(); ctx.moveTo(from[2], from[3]); ctx.lineTo(p[2], p[3]); ctx.stroke(); last = p;
+    // はやく 書くと 点と 点が はなれるので、あいだも こまかく しらべる
+    const n = Math.max(1, Math.ceil(Math.hypot(p[0] - from[0], p[1] - from[1]) / 4));
+    for (let i = 1; i <= n && live && cur < stk.length; i++) {
+      const q = [from[0] + (p[0] - from[0]) * i / n, from[1] + (p[1] - from[1]) * i / n];
+      if (off) { if (dist(q, stk[cur][idx]) >= 9) continue; off = false; say(''); }   // ● に もどってきたら、指を はなさなくても つづけられる
+      if (offBy(q) > 13) { off = true; sfx.miss(); say('You went off the line. Continue from the ●', 'try'); continue; }
+      eat(q);
     }
   };
-  const end = e => {
-    if (pid === null || (e && e.pointerId !== pid)) return;
-    pid = null; later(wipe, 250);
+  const lift = () => {
+    touching = false; later(() => { if (!touching) wipe(); }, 250);   // つぎの 画を もう 書いていたら けさない
     if (busy || cur >= stk.length || off || got) { if (got && !off && cur < stk.length && idx > 0) say('Nice! Keep going from the ●', 'ok'); return; }
     // なにも けせなかった ときの ひとこと
     const s = stk[cur], other = stk.findIndex((a, j) => j > cur && dist(start, a[0]) < 11);
@@ -1072,7 +1156,12 @@ function showErase(row, k, round = 0) {
     else if (other >= 0) say(`That is stroke ${other + 1}. Now trace stroke ${cur + 1}!`, 'try');
     else say('Start tracing at the green ●', 'try');
   };
-  cv.onpointerup = end; cv.onpointercancel = end; cv.onlostpointercapture = end;
+  trackStroke(cv, {
+    ok: () => !busy && cur < stk.length,
+    down: downAt, move: list => list.forEach(moveTo), up: lift,
+    drop: () => { touching = false; wipe(); },
+    tap: () => cur < stk.length && lens[cur] < 4
+  });
 
   function roundDone() {
     busy = true; sfx.clear();
@@ -1166,6 +1255,7 @@ function showGameMenu() {
   const set = KANA[S.kana], g = Object.assign({ range: 'all', level: 'easy' }, store.game);
   if (g.range !== 'all' && g.range !== 'done' && !ROWS[+g.range]) g.range = 'all';
   const nDone = ALL.filter(k => store.stamps[k] && PICS[k]).length;
+  if (g.range === 'done' && !nDone) g.range = 'all';   // まだ かけた 字が ない しゅるいに 切りかえた とき
   view.innerHTML = `
     ${kanaTabs()}
     <h1>🎈 Word Games<small>Look at the picture and make the word in ${set.label}</small></h1>
