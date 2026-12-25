@@ -60,7 +60,7 @@
   .opts select { font-size: 0.88rem; padding: 3px 6px; border-radius: 8px; border: 1px solid #ccc; }
 
   .graph-wrap { background: #fff; border-radius: 16px; padding: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
-  svg#graph { width: 100%; height: auto; display: block; touch-action: none; cursor: crosshair; }
+  svg#graph { width: 100%; height: auto; display: block; touch-action: pan-y; cursor: crosshair; }
 
   .table-wrap { overflow-x: auto; }
   table.vals { border-collapse: collapse; margin: 0 auto; font-size: 0.95rem; }
@@ -255,9 +255,13 @@
   function curvePath(f, x1, x2, color) {
     const R = st.range, LIM = R * 3;
     let d = '', pen = false;
-    const steps = 320;
-    for (let s = 0; s <= steps; s++) {
-      const x = x1 + (x2 - x1) * s / steps;
+    const steps = 320, xs = [];
+    for (let s = 0; s <= steps; s++) xs.push(x1 + (x2 - x1) * s / steps);
+    if (f.type === 'inv') {   // x＝0 の 近くは 急に のびるので、y の めもりでも 点を とって 上下の はしまで かく
+      for (let s = 1; s <= steps; s++) { const x = f.a / (LIM * s / steps) * (x1 < 0 ? -1 : 1) * (f.a < 0 ? -1 : 1); if (x > x1 && x < x2) xs.push(x); }
+      xs.sort((p, q) => p - q);
+    }
+    for (const x of xs) {
       const y = evalFn(f, x);
       if (!isFinite(y) || Math.abs(y) > LIM) { pen = false; continue; }
       d += (pen ? 'L' : 'M') + w2px(x).toFixed(1) + ',' + w2py(y).toFixed(1);
@@ -271,7 +275,7 @@
     const R = st.range, pts = [];
     const diff = (x) => evalFn(f, x) - evalFn(g, x);
     const N = 400;
-    let px = -R, pv = diff(px);
+    let px = -R, pv = diff(px), ppx = null, ppv = NaN;
     for (let s = 1; s <= N; s++) {
       const x = -R + 2 * R * s / N;
       const v = diff(x);
@@ -288,6 +292,17 @@
           if (!pts.some(p => Math.abs(p.x - rx) < 0.05)) pts.push({ x: rx, y: ry });
         }
       }
+      // 接する ところ：ふごうは かわらないが、差が いったん 0 に なる
+      if (ppx !== null && isFinite(ppv) && isFinite(pv) && isFinite(v) && ppv * pv > 0 && pv * v > 0 && Math.abs(pv) <= Math.abs(ppv) && Math.abs(pv) <= Math.abs(v) && pv !== v) {
+        let lo = ppx, hi = x;
+        for (let k = 0; k < 80; k++) {
+          const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+          if (Math.abs(diff(m1)) < Math.abs(diff(m2))) hi = m2; else lo = m1;
+        }
+        const rx = (lo + hi) / 2, ry = evalFn(f, rx);
+        if (isFinite(ry) && Math.abs(diff(rx)) < 1e-9 && !pts.some(p => Math.abs(p.x - rx) < 0.05)) pts.push({ x: rx, y: ry });
+      }
+      ppx = px; ppv = pv;
       px = x; pv = v;
     }
     return pts;

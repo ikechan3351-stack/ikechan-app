@@ -91,8 +91,9 @@
   .note { margin: 0; font-size: 1rem; font-weight: bold; text-align: center; line-height: 1.7; color: #455a64; }
 
   /* ===== 図 ===== */
-  .fig { display: block; width: 100%; height: auto; max-height: 56vh; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .fig { display: block; width: 100%; height: auto; max-height: 56vh; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   .fig text { font-family: inherit; font-weight: 900; pointer-events: none; }
+  .fig [data-v] { touch-action: none; }   /* 頂点を つかんだ ときだけ、ページを 動かさない */
   .handle { cursor: grab; }
   .handle:active { cursor: grabbing; }
   /* 角の 大きさの ならび（せまい 画面では 折り返す） */
@@ -441,6 +442,7 @@ function setMode(m) {
 // 頂点を ドラッグする しくみ（三角形・多角形 の 両方で つかう）
 function makeDraggable(svg, getPts, setPts, isOK, onEnd) {
   let drag = -1, before = null;
+  svg.addEventListener('touchstart', (ev) => { if (ev.target.closest('[data-v]')) ev.preventDefault(); }, { passive: false });
   svg.addEventListener('pointerdown', (ev) => {
     const h = ev.target.closest('[data-v]'); if (!h) return;
     drag = +h.dataset.v; before = getPts().map((p) => ({ ...p }));
@@ -753,7 +755,7 @@ function fitPts(raw, W = 520, H = 300, pad = 60) {
   return raw.map((p) => ({ x: ox + (p.x - minX) * s, y: H - (oy + (p.y - minY) * s) }));
 }
 VIEWS.quiz = (() => {
-  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, prevKey = '';
+  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, answeredAt = 0, prevKey = '';
   const KIND_NAME = { tri: '三角形の 角', iso: '二等辺三角形', ext: '外がわの 角', quad: '四角形の 角', sum: '角の 和' };
   function makeQ(slot) {
     for (let i = 0; i < 200; i++) {
@@ -911,7 +913,7 @@ VIEWS.quiz = (() => {
     b.textContent = input ? input + '°' : 'こたえを 入れてね';
   }
   function key(k) {
-    if (k === 'ok') { if (answered) next(); else judge(); return; }
+    if (k === 'ok') { if (answered) { if (Date.now() - answeredAt > 700) next(); } else judge(); return; }
     if (answered) return;
     if (k === 'del') input = input.slice(0, -1);
     else if (k === 'clr') input = '';
@@ -944,7 +946,7 @@ VIEWS.quiz = (() => {
     const v = +input;
     tries++;
     if (v === q.ans) {
-      answered = true;
+      answered = true; answeredAt = Date.now();
       if (tries === 1) firstOK++;
       sfx.correct(); cheer('せいかい！');
       $('#qFb').innerHTML = `<p class="fb ok">せいかい！ ${how()} ＝ ${q.ans}°</p>`;
@@ -957,7 +959,7 @@ VIEWS.quiz = (() => {
     if (t && !q.tripHTML) q.tripHTML = tripBox(t);
     if (q.tripHTML) html += q.tripHTML;
     if (tries >= 2) {
-      answered = true;
+      answered = true; answeredAt = Date.now();
       html += `<p class="fb ok" style="margin-top:6px">こたえは ${q.ans}°（${how()}）</p>`;
       $('#qNext').hidden = false;
     } else { input = ''; drawBox(); }
@@ -1024,14 +1026,14 @@ setMode('tri');
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, fingerType = '', downType = '';   // いま動かしている指・ペン
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; fingerType = downType; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downType = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === fingerType) { finger = null; downType = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの 手のひらでは かわらない）
     e.stopImmediatePropagation();
   }, true);
 })();

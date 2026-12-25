@@ -1187,9 +1187,11 @@ let drag = null;
 document.addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.pcard[data-i]');
   if (!el || el.classList.contains('used') || !el.closest('#deck, #slots')) return;
+  if (drag && !(e.isPrimary && e.pointerType === drag.kind)) return;   // 動かして いる 間は、2本目の 指や 手のひらを むし
+  if (drag) endDrag({ pointerId: drag.pid }, true);
   e.preventDefault();
   drag = { el, i: Number(el.dataset.i), from: el.dataset.s != null ? Number(el.dataset.s) : -1,
-    x0: e.clientX, y0: e.clientY, moved: false, ghost: null, pid: e.pointerId, over: null };
+    x0: e.clientX, y0: e.clientY, moved: false, ghost: null, pid: e.pointerId, kind: e.pointerType, over: null };
 });
 document.addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.pid) return;
@@ -1713,7 +1715,9 @@ ACTS.tstep = async () => {
 ACTS.tback = () => { stopTweens(); TC.auto = false; TS.T = Math.max(0, Math.ceil(TS.T - 1e-6) - 1); sfx.back(); draw(); sayTeach(); refreshTeachBar(); };
 ACTS.tzero = () => { tcReset(); sfx.back(); draw(); sayTeach(); refreshTeachBar(); };
 ACTS.tall = async () => { stopTweens(); TC.auto = false; const T = curTree(); sfx.grow(1); await tween(TS, 'T', endOf(T, TC.order), 1200, true); sayTeach(); refreshTeachBar(); };
+let autoGen = 0;   // すばやく 止めて 再開した とき、前の くりかえしが 残って 2重に 進まない ように
 ACTS.tauto = async () => {
+  const gen = ++autoGen;
   TC.auto = !TC.auto; refreshTeachBar();
   while (TC.auto && S.mode === 'teacher') {
     const T = curTree();
@@ -1721,6 +1725,7 @@ ACTS.tauto = async () => {
     await ACTS.tstep();
     await sleep(TC.order === 'one' ? 350 : 700);
     if (calm()) await new Promise((r) => setTimeout(r, 600));
+    if (gen !== autoGen) return;
   }
   TC.auto = false; refreshTeachBar();
 };

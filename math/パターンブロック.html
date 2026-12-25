@@ -577,7 +577,7 @@ svg.addEventListener('pointermove', e => {
   if (!d) return;
   if (d.kind === 'ink') {
     d.st.pts.push(toWorld(e.clientX, e.clientY));
-    const path = $('gInk').lastElementChild;
+    const path = $('gInk').children[strokes.indexOf(d.st)];   // 2本の 指で 同時に かいても、自分の 線だけ のばす
     if (path) path.setAttribute('d', strokeD(d.st));
     return;
   }
@@ -802,6 +802,18 @@ function fitView() {
   ox = W / 2 - (b.x0 + b.x1) / 2 * sc;
   oy = Math.max(20, Hh * 0.38 - (b.y0 + b.y1) / 2 * sc);
 }
+// つづきから ひらいた とき、画面の 外に なる ブロックや 線が あれば、ぜんぶ 見える ように する
+function fitSaved() {
+  const W = board.clientWidth, Hh = board.clientHeight, m = 24;
+  const pts = pieces.flatMap(verts).concat(strokes.flatMap(s => s.pts));
+  if (!pts.length || !W || !Hh) return;
+  if (pts.every(([x, y]) => x * sc + ox >= 0 && x * sc + ox <= W && y * sc + oy >= 0 && y * sc + oy <= Hh)) return;
+  if (sil) { const b = silBox(); pts.push([b.x0, b.y0], [b.x1, b.y1]); }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  sc = Math.max(14, Math.min(sc, (W - m * 2) / (x1 - x0 || 1), (Hh - m * 2) / (y1 - y0 || 1)));
+  ox = W / 2 - (x0 + x1) / 2 * sc; oy = Hh / 2 - (y0 + y1) / 2 * sc;
+}
 // うまって いるか しらべる（小さな 絵に かいて 点を かぞえる）
 function check() {
   if (!sil || tab !== 'puz') return;
@@ -867,12 +879,30 @@ $('tabFree').onclick = () => setTab('free');
 $('tabPuz').onclick = () => { pushUndo(); pieces = []; sel = null; curPuz = null; setTab('puz'); };
 
 /* ---------- 先生：いまの ブロックを かげに する ---------- */
+// まん中へ すこし 小さく する（となりと ふれて いる だけの 辺を かさなりと まちがえない ように）
+const shrink = poly => {
+  const mx = poly.reduce((a, v) => a + v[0], 0) / poly.length, my = poly.reduce((a, v) => a + v[1], 0) / poly.length;
+  return poly.map(([x, y]) => [mx + (x - mx) * 0.9, my + (y - my) * 0.9]);
+};
+// ブロックが おおって いる 広さ（小さな 絵に かいて 点を かぞえる）
+function unionArea(polys) {
+  const xs = polys.flat().map(v => v[0]), ys = polys.flat().map(v => v[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), k = Math.min(40, 1200 / Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0));
+  const c = document.createElement('canvas'); c.width = Math.ceil((Math.max(...xs) - x0) * k) + 2; c.height = Math.ceil((Math.max(...ys) - y0) * k) + 2;
+  const x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 1 - x0 * k, 1 - y0 * k);
+  polys.forEach(poly => { x.beginPath(); poly.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fill(); });
+  const D = x.getImageData(0, 0, c.width, c.height).data;
+  let n = 0; for (let i = 3; i < D.length; i += 4) n += D[i] / 255;
+  return n / k / k;
+}
 $('makeSil').onclick = () => {
   if (!pieces.length) { alert('ブロックを ならべてから おしてください。'); return; }
   const polys = pieces.map(verts), pts = [];
   pieces.forEach(p => pts.push(...snapPts(p)));
   const id = 'custom' + (customPuz.length + 1);
   const area = pieces.reduce((a, p) => a + DEF[p.t].area, 0);
+  // かさなって いると、かさねないと できない もんだいに なるので 先に 知らせる
+  if (unionArea(polys.map(shrink)) < area * 0.81 - 0.03) { alert('ブロックが かさなっています。かさならないように ならべてから おしてください。'); return; }
   customPuz.push({ id, nm: `先生の かたち ${customPuz.length + 1}`, lv: 0, polys, pts, area });
   pushUndo(); pieces = []; sel = null;
   tab = 'puz';
@@ -958,7 +988,7 @@ buildToolbox(); buildWholes();
 let lastW = 0, lastH = 0;
 new ResizeObserver(() => {
   const W = board.clientWidth, Hh = board.clientHeight;
-  if (!lastW) { fitView(); }
+  if (!lastW) { fitView(); fitSaved(); }
   else { ox += (W - lastW) / 2; oy += (Hh - lastH) / 2; }
   lastW = W; lastH = Hh;
   render();

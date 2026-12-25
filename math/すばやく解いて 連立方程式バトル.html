@@ -70,6 +70,7 @@
   .val.empty::after { content: "？"; color: #b0bec5; }
   .keys { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
   .key { min-height: 56px; border: 2px solid var(--soft); background: #fafafa; border-radius: 12px; font-size: 1.5rem; font-weight: bold; cursor: pointer; touch-action: manipulation; color: var(--ink); }
+  #duelSec .key, #duelSec .val { touch-action: none; }   /* 2人の指で画面が拡大しないように */
   .key:active { transform: translateY(1px); background: #eceff1; }
   .key[data-k="xy"] { font-size: 1rem; padding: 0; }
   .key.go { grid-column: span 2; background: var(--ok); border-color: var(--ok); color: #fff; font-size: 1.25rem; }
@@ -130,6 +131,8 @@
   .tset select, .tset input[type=number] { font-size: 1.05rem; padding: 6px; border-radius: 8px; border: 2px solid var(--soft); min-height: 44px; }
   .tset input[type=range] { width: 160px; }
 
+  /* スマホでは、とき中だけ「ワークシート」ボタンをかくす（テンキーの 3・0・決定 に重なるため） */
+  @media (max-width: 900px) { body.playing > .ws-open { display: none !important; } }
   @media (max-width: 600px) {
     .duel { gap: 4px; }
     .side { padding: 4px; }
@@ -558,7 +561,14 @@
       };
       tick();
     };
+    // バトル（opt.touch）：2人が同時にさわると、あとの指では click が起きないので、ふれた瞬間に受けとる
+    if (opt.touch) root.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const f = e.target.closest('.val'), b = e.target.closest('.key');
+      if (f) { P.on = f.dataset.f; P.render(); } else if (b && !b.disabled) P.key(b.dataset.k);
+    });
     root.addEventListener('click', (e) => {
+      if (opt.touch && e.detail) return;   // 指やマウスの分は pointerdown で受けとった（e.detail が 0 なのはキーボード）
       const f = e.target.closest('.val'); if (f) { P.on = f.dataset.f; P.render(); return; }
       const b = e.target.closest('.key'); if (b) P.key(b.dataset.k);
     });
@@ -576,6 +586,7 @@
     ['home', 'solo', 'duelSec', 'result'].forEach(s => { $(s).hidden = s !== id; });
     // 解いているあいだは、説明を かくして画面を広く使う
     const playing = id === 'solo' || id === 'duelSec';
+    document.body.classList.toggle('playing', playing);
     document.querySelector('.help').hidden = playing;
     document.querySelector('.subtitle').hidden = playing;
     window.scrollTo({ top: 0 });
@@ -760,7 +771,7 @@
     ['L', 'R'].forEach(s => {
       $('side' + s).innerHTML = `<div class="who">${s === 'L' ? '● ひだり' : '■ みぎ'}</div><div class="score" id="sc${s}">0</div><div class="pad" id="pad${s}"></div>`;
     });
-    pads = { L: makePad($('padL'), { onGo: (P) => duelGo('L', P) }), R: makePad($('padR'), { onGo: (P) => duelGo('R', P) }) };
+    pads = { L: makePad($('padL'), { touch: true, onGo: (P) => duelGo('L', P) }), R: makePad($('padR'), { touch: true, onGo: (P) => duelGo('R', P) }) };
     stopTick();
     tickTimer = setInterval(duelTick, 100);
     nextDuel();
@@ -795,7 +806,7 @@
       $('sc' + side).textContent = D.score[side];
       $('side' + side).classList.add('win');
       setDMsg(`${who} の勝ち！ 答えは ${mr('x=' + Q.ans.x)}、${mr('y=' + Q.ans.y)}`, 'ok');
-      if (D.score[side] >= 5) { setTimeout(() => finishDuel(side), 1400); return; }
+      if (D.score[side] >= 5) { setTimeout(() => { if (!D.done) finishDuel(side); }, 1400); return; }
       setTimeout(() => { if (!D.done) nextDuel(); }, 1600);
       return;
     }
@@ -826,7 +837,7 @@
       const tripDesc = [...new Set(Q.tries.map(t => t.trip))].map(t => `<div class="small">💡 ${TRIPS[t].desc}</div>`).join('');
       return `<div class="rv"><div class="rsys">${sysH(Q.es)}</div><div>${tries}</div>${tripDesc}
         <details><summary>📝 解き方のステップを見る（答え ${mr('x=' + Q.ans.x)}、${mr('y=' + Q.ans.y)}）</summary>
-        <div class="steps">${stepsOf(Q).map(s => `<div>${mr(s.src)}</div><div class="why">${esc(s.why)}</div>`).join('')}</div></details>
+        <div class="steps">${stepsOf(Q).map(s => `<div>${mr(s.src)}</div><div class="why">${esc(s.why).replace(/-/g, '−')}</div>`).join('')}</div></details>
         <div class="tools" style="justify-content:flex-start;margin-top:4px"><a class="op-btn" href="${qURL(Q)}" style="text-decoration:none">🪜 「どっちで解く？」で1ステップずつ解く</a></div></div>`;
     }).join('') : '<div class="small">まちがえた問題はなかったよ。すばらしい！</div>';
   }

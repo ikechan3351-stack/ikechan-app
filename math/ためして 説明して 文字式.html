@@ -349,7 +349,7 @@ function renderInputs() {
     '<span class="stp"><button data-i="' + i + '" data-d="-1" aria-label="へらす">▼</button>' +
     '<input class="num' + (KIND[k].ok(x[i]) ? '' : ' bad') + '" type="number" inputmode="numeric" data-i="' + i + '" value="' + x[i] + '" aria-label="' + KIND[k].name + '">' +
     '<button data-i="' + i + '" data-d="1" aria-label="ふやす">▲</button></span></div>').join('') +
-    (c.inK.length === 1 ? '<span class="small" style="padding-bottom:10px">→ ' + c.nums(x).map(nH).join('、') + '</span>' : '');
+    (c.inK.length === 1 ? '<span class="small" id="numsNow" style="padding-bottom:10px"></span>' : '');
   renderCalc();
 }
 // 入力が正しい種類か（偶数のところに奇数を入れていないか）。まちがいがあれば理由を返す
@@ -363,6 +363,7 @@ function badInput(c, x) {
 }
 function renderCalc() {
   const c = claim(), x = inpOf(c), bad = badInput(c, x);
+  if ($('#numsNow')) $('#numsNow').textContent = '→ ' + (bad ? '？' : c.nums(x).map(nH).join('、'));
   if (bad) { $('#calc').innerHTML = '<span class="small" style="color:var(--ng)">⚠ ' + bad + '</span>'; $('#viz').innerHTML = ''; return; }
   const nums = c.nums(x), v = nums.reduce((a, b) => a + b, 0);
   $('#calc').innerHTML = calcH(c, nums) + ' <span class="small">（' + judgeH(c, v) + '）</span>';
@@ -406,7 +407,8 @@ function dotsSvg(c, nums) {
 
 // 1組ためす（記録に1行足す）
 function addRow(c, x) {
-  const nums = c.nums(x), v = nums.reduce((a, b) => a + b, 0);
+  // 入力らんの配列をそのまま持つと、あとで入力を変えたとき記録まで変わるので、うつしてから使う
+  const nums = c.nums(x.slice()), v = nums.reduce((a, b) => a + b, 0);
   rowsOf(c).push({ x: x.slice(), nums, v, ok: c.test(v), t: Date.now() });
 }
 function tryNow() {
@@ -676,15 +678,18 @@ function checkFill(c) {
   }
   renderRight();
 }
+let autoNo = 0;
 async function autoBuild(c) {
-  const B = bldOf(c);
+  const B = bldOf(c), no = ++autoNo;
+  // 待っているあいだに、べつのことがら・パートにうつったら やめる
+  const wait = async () => { await new Promise(r => setTimeout(r, 450)); return no === autoNo && st.mode === 'build' && claim() === c && st.bld[c.id] === B; };
   B.slots = []; B.ordered = false; B.done = false; B.ok = {};
-  for (let k = 0; k < 4; k++) { B.slots.push(k); renderRight(); await new Promise(r => setTimeout(r, 450)); }
+  for (let k = 0; k < 4; k++) { B.slots.push(k); renderRight(); if (!await wait()) return; }
   B.ordered = true; renderRight();
-  await new Promise(r => setTimeout(r, 450));
+  if (!await wait()) return;
   B.vals = { b1: EXPL[c.id].b1 || '', b2: blankAns(c, 'b2') };
   renderRight();
-  await new Promise(r => setTimeout(r, 450));
+  if (!await wait()) return;
   checkFill(c);
 }
 
@@ -752,6 +757,7 @@ const TRIPS = {
 };
 function tripMsg(type, extra) {
   const c = claim(), E = EXPL[c.id] || {};
+  if (type === 'sameLetter' && c.id === 'eo') return '2m と 2m+1 のように同じ文字にすると、4 と 5 のような<b>となりどうしの数</b>しか表せない。別々の数は、<b>別の文字</b>（2m と 2n+1）で表そう。'.replace(/[mn]/g, ch => vH(ch)).replace(/\+/g, '＋');
   if (type === 'sameLetter') return '2m と 2m のように同じ文字にすると、<b>2つが同じ数</b>のとき（4 と 4 など）しか表せない。別々の数は、<b>別の文字</b>（2m と 2n）で表そう。'.replace(/[mn]/g, ch => vH(ch));
   if (type === 'oddN1') return vH('n') + '＋1 は、' + vH('n') + ' が奇数なら偶数になってしまう（' + vH('n') + '＝3 → 4）。奇数は、偶数より 1 大きい数なので <b>2' + vH('n') + '＋1</b> と表す。';
   if (type === 'wrongKind') return vH('m') + ' だけでは偶数とは限らない（' + vH('m') + '＝3 なら奇数）。偶数は <b>2' + vH('m') + '</b>（2×整数）、奇数は <b>2' + vH('n') + '＋1</b> と表す。';
@@ -805,7 +811,9 @@ $('#inputs').addEventListener('click', ev => {
   const b = ev.target.closest('button[data-d]');
   if (!b) return;
   const c = claim(), x = inpOf(c), i = +b.dataset.i;
-  x[i] += +b.dataset.d * KIND[c.inK[i]].step;
+  const K = KIND[c.inK[i]], d = +b.dataset.d;
+  if (!Number.isInteger(x[i])) x[i] = K.rand();          // 空らんのときは、数を入れなおす
+  else x[i] += d * (K.step === 2 && !K.ok(x[i]) ? 1 : K.step);
   renderInputs();
 });
 $('#inputs').addEventListener('input', ev => {

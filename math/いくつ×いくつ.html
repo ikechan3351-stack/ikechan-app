@@ -295,7 +295,9 @@
     filled: new Set(), cells: {},
     target: 0, need: [], found: [], tries: 0, lastTarget: 0,
     score: 0, miss: 0,
-    startT: 0, timerId: null, playing: false, lock: false
+    startT: 0, timerId: null, playing: false, lock: false,
+    nextT: null,   // つぎの もんだいへ 進む予約(やり直しのとき 取り消す)
+    endT: 0        // おわった時刻(連打で すぐ次が 始まらないように)
   };
 
   const fmt = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -417,7 +419,7 @@
         st.lock = true;
         sndDone();
         setMark('◯ ' + st.target + ' は ' + st.found.map(([a, b]) => a + '×' + b).join(' と ') + ' だけ!', 'ok');
-        setTimeout(() => {
+        st.nextT = setTimeout(() => {
           st.lock = false;
           setMark('', '');
           if (!st.playing) return;
@@ -435,10 +437,10 @@
       if (st.tries >= 3) { showHint(); st.tries = 0; }
     }
   }
-  $('board').addEventListener('pointerdown', (ev) => {
+  // click で受ける(表の上を なぞって 画面を動かしても ミスに ならないように)
+  $('board').addEventListener('click', (ev) => {
     const el = ev.target.closest('.cell');
     if (!el || !el.dataset.r) return;
-    ev.preventDefault();
     onCell(+el.dataset.r, +el.dataset.c);
   });
 
@@ -456,6 +458,7 @@
 
   // ===== はじめる・おわる =====
   function start() {
+    clearTimeout(st.nextT);
     buildBoard();
     st.score = 0; st.miss = 0; st.lastTarget = 0;
     st.playing = true; st.lock = false;
@@ -470,7 +473,7 @@
   }
   function finish(kind) {
     if (!st.playing) return;
-    st.playing = false; st.lock = false;
+    st.playing = false; st.lock = false; st.endT = Date.now();
     clearInterval(st.timerId); st.timerId = null;
     const sec = Math.max(0, Math.floor((Date.now() - st.startT) / 1000));
     let res;
@@ -509,6 +512,7 @@
     showBest();
   }
   function toReady() {
+    clearTimeout(st.nextT); st.endT = 0;
     st.playing = false; st.lock = false;
     clearInterval(st.timerId); st.timerId = null;
     buildBoard();
@@ -556,7 +560,7 @@
     setActive('timeRow', el); st.limit = +el.dataset.limit; toReady();
   });
 
-  $('overlay').addEventListener('click', start);
+  $('overlay').addEventListener('click', () => { if (Date.now() - st.endT > 1200) start(); });
   $('btnClear').addEventListener('click', () => {
     if (st.filled.size > 0 && !confirm('表をぜんぶ消して さいしょから やりなおしますか?')) return;
     toReady();

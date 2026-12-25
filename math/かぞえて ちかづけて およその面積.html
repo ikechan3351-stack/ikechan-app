@@ -747,10 +747,11 @@ VIEWS.fit = (() => {
     svg.addEventListener('pointerdown', (ev) => {
       const h = ev.target.closest('[data-h]'); if (!h) return;
       drag = h.dataset.h; hist.push({ ft, P: { ...P } }); if (hist.length > 80) hist.shift();
+      $('#fFb').innerHTML = '';   // 前の 答えを けす（うごかして いる 間に 新しい 面積が 見えない ように）
       svg.setPointerCapture(ev.pointerId); ev.preventDefault();
     });
     svg.addEventListener('pointermove', (ev) => { if (!drag) return; const [x, y] = toCm(ev); moveHandle(drag, x, y); drawArea(); });
-    const end = () => { if (drag) { drag = null; sfx.tap(); $('#fFb').innerHTML = ''; } };
+    const end = () => { if (drag) { drag = null; sfx.tap(); $('#fFb').innerHTML = ''; drawArea(); } };
     svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
     drawArea();
     say(`${FIT[ft].name}の 点を ドラッグして、${SHAPES[sk].name}に 合わせよう。はみ出す ところと たりない ところが 同じ くらいに なる ように`);
@@ -765,7 +766,10 @@ VIEWS.fit = (() => {
   // 点を うごかす（底辺は いつも 水平に して、公式で 計算 できる ように する）
   function moveHandle(h, x, y) {
     if (ft === 'tri') { if (h === 'a') { P.x1 = x; P.yb = y; } else if (h === 'b') { P.x2 = x; P.yb = y; } else { P.cx = x; P.cy = y; } }
-    else if (ft === 'trap') { if (h === 'tl') { P.tx1 = x; P.yt = y; } else if (h === 'tr') { P.tx2 = x; P.yt = y; } else if (h === 'bl') { P.bx1 = x; P.yb = y; } else { P.bx2 = x; P.yb = y; } }
+    else if (ft === 'trap') {   // 左右の 点が 入れかわると ねじれた 形に なるので、手前で 止める
+      const g = snap ? 0.5 : 0.1, lt = (v, r) => Math.round(Math.max(0, Math.min(v, r - g)) * 10) / 10, rt = (v, l) => Math.round(Math.min(GW, Math.max(v, l + g)) * 10) / 10;
+      if (h === 'tl') { P.tx1 = lt(x, P.tx2); P.yt = y; } else if (h === 'tr') { P.tx2 = rt(x, P.tx1); P.yt = y; } else if (h === 'bl') { P.bx1 = lt(x, P.bx2); P.yb = y; } else { P.bx2 = rt(x, P.bx1); P.yb = y; }
+    }
     else if (ft === 'para') { if (h === 'bl') { P.x1 = x; P.yb = y; } else if (h === 'br') { P.x2 = x; P.yb = y; } else { P.s = Math.round((x - P.x1) * 10) / 10; P.yt = y; } }
     else { if (h === 'c') { P.cx = x; P.cy = y; } else { P.r = Math.max(0.5, Math.round(Math.hypot(x - P.cx, y - P.cy) * (snap ? 2 : 10)) / (snap ? 2 : 10)); } }
   }
@@ -948,7 +952,7 @@ function miniGrid(poly, marks, fill, stroke, label) {
 }
 
 VIEWS.quiz = (() => {
-  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, prevKey = '';
+  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, prevKey = '', answeredAt = 0;   // answeredAt：答えが 出た 時こく（連打で すぐ 次へ 進まない ため）
   function makeQ(slot) {
     for (let t = 0; t < 60; t++) { const r = build(slot); if (r && r.key !== prevKey) { prevKey = r.key; return r; } }
     return build(slot);
@@ -1046,7 +1050,7 @@ VIEWS.quiz = (() => {
   function drawBox() { const b = $('#qBox'); b.classList.toggle('empty', !input); b.textContent = input || 'こたえ'; }
   function key(k) {
     if (!q.pad) return;
-    if (k === 'ok') { if (answered) next(); else padAns(); return; }
+    if (k === 'ok') { if (answered) { if (Date.now() - answeredAt >= 600) next(); } else padAns(); return; }
     if (answered) return;
     if (k === 'del') input = input.slice(0, -1);
     else if (k === 'clr') input = '';
@@ -1073,7 +1077,7 @@ VIEWS.quiz = (() => {
     const t = Object.keys(q.wrong).find((k) => q.wrong[k].some(eq));
     if (t && !q.tripHTML) q.tripHTML = trip(t);
     let html = `<p class="fb ng">${tries >= 2 ? 'ざんねん…' : 'おしい！ もう いちど 考えよう'}</p>` + q.tripHTML;
-    if (tries >= 2) { answered = true; html += `<p class="fb ok" style="margin-top:6px">こたえは ${q.how} ${q.unit}</p>`; $('#qNext').hidden = false; $('#qHint').hidden = true; }
+    if (tries >= 2) { answered = true; answeredAt = Date.now(); html += `<p class="fb ok" style="margin-top:6px">こたえは ${q.how} ${q.unit}</p>`; $('#qNext').hidden = false; $('#qHint').hidden = true; }
     else { input = ''; drawBox(); }
     $('#qFb').innerHTML = html;
   }
@@ -1088,7 +1092,7 @@ VIEWS.quiz = (() => {
     $('#qNext').hidden = false; $('#qHint').hidden = true;
   }
   function correct(msg) {
-    answered = true;
+    answered = true; answeredAt = Date.now();
     if (tries === 1) firstOK++;
     sfx.correct(); cheer('せいかい！');
     $('#qFb').innerHTML = `<p class="fb ok">せいかい！ ${msg}</p>` + q.tripHTML;
@@ -1156,11 +1160,12 @@ setMode('grid');
   let finger = null;   // いま動かしている指
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  let downKind = '', kind = '';   // さいごに ふれた もの・動かしている ものの しゅるい（mouse・pen・touch）
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = downKind; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downKind = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; downKind = kind; return; }   // 前の指は もう はなれている（ペンのときの手のひらでは乗りかえない）
     e.stopImmediatePropagation();
   }, true);
 })();

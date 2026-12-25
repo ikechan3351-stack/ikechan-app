@@ -218,6 +218,8 @@
   .teacher-badge { display: inline-block; background: #fff3e0; border: 2px solid #ffb74d; border-radius: 999px; padding: 0 12px; font-size: 0.85rem; font-weight: bold; }
   .footer-links { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: center; font-size: 0.9rem; margin-top: 4px; }
   .footer-links a { color: var(--accent-dark, #283593); font-weight: bold; }
+  /* 横向きでは、右はしの「ワークシート」のつまみが ボタンに かさならないように あけておく */
+  @media (min-width: 900px) { html body.ws-on.ws-collapsed { padding-right: 58px !important; } }
 </style>
 </head>
 <body>
@@ -944,6 +946,7 @@ function svgPt(e) {
 }
 function bindPointer() {
   const w = $('#svgwrap');
+  w.style.touchAction = curView().pointer ? 'none' : 'manipulation';   // ドラッグしない 絵の 上では ページを スクロールできる ように
   w.addEventListener('pointerdown', (e) => {
     const v = curView(), p = svgPt(e);
     if (!v.pointer || !p) return;
@@ -1690,7 +1693,7 @@ async function tcGo(s, animate = true) {
   }
 }
 const VIEW_TEACHER = {
-  enter() { TC.auto = false; TC.step = 0; tcGo(0, false); },
+  enter() { this.build(); /* 先に 画面の 部品を 作る */ TC.auto = false; TC.step = 0; tcGo(0, false); },
   leave() { tcGen++; TC.auto = false; TC.busy = false; clearTimeout(TC.timer); },
   setup() {
     let h = `<div class="sgrp"><span class="slabel">${R('内容', 'ないよう')}</span>${chips('tckind', [['ratio', `🥗 ${HI}の ${IRO}くらべ`], ['prop', `📈 ${HIREI}の ${HYOU}と グラフ`]], TC.kind)}</div>`;
@@ -1902,7 +1905,13 @@ ACTS.usreset = () => { usLoad(US.qi); sfx.take(); say('はじめから'); render
 // ⑦ 先生モード
 ACTS.tckind = (b) => { TC.kind = b.dataset.v; TC.auto = false; sfx.tap(); TC.step = 0; renderSetup(); VIEW_TEACHER.build(); tcGo(0, false); };
 ACTS.tcliq = (b) => { settings.liq = b.dataset.v; saveSettings(); sfx.tap(); renderSetup(); tcGo(TC.step, false); };
-const tcAdj = (key, d, lo, hi) => { TC[key] = clamp(TC[key] + d, lo, hi); TC.auto = false; sfx.tap(); renderSetup(); tcGo(0, false); };
+// a と b が 同じ 数だと「たし算の まちがい」も 同じ 比に なって しまうので、とばす
+const tcAdj = (key, d, lo, hi) => {
+  const old = TC[key];
+  TC[key] = clamp(old + d, lo, hi);
+  if (TC.a === TC.b) { const nx = TC[key] + d; TC[key] = nx >= lo && nx <= hi ? nx : old; }
+  TC.auto = false; sfx.tap(); renderSetup(); tcGo(0, false);
+};
 ACTS.tca = (b) => tcAdj('a', Number(b.dataset.v), 1, 6);
 ACTS.tcb = (b) => tcAdj('b', Number(b.dataset.v), 1, 6);
 ACTS.tck = (b) => tcAdj('k', Number(b.dataset.v), 2, 4);
@@ -2138,11 +2147,12 @@ if (TEACHER) setMode('teacher');   // 先生モードは 画面が できてか�
   let finger = null;   // いま動かしている指
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  let downKind = '', kind = '';   // さいごに ふれた もの・動かしている ものの しゅるい（mouse・pen・touch）
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = downKind; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downKind = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; downKind = kind; return; }   // 前の指は もう はなれている（ペンのときの手のひらでは乗りかえない）
     e.stopImmediatePropagation();
   }, true);
 })();

@@ -634,10 +634,10 @@
     // 皿の上のパーツ:ならべる中=タップでもどす/①=タップで両辺からゴミばこへ/②③=タップかドラッグで移項
     let drag = null;
     // さわった指だけを追う：ドラッグ中は、2本目の指や手のひらの動きを無視する
-    let dragPid = null;
+    let dragPid = null, dragKind = '';
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-      if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary)) e.stopImmediatePropagation();
-      else if (type === 'pointerdown') dragPid = e.pointerId;
+      if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary && e.pointerType === dragKind)) e.stopImmediatePropagation();
+      else if (type === 'pointerdown') { dragPid = e.pointerId; dragKind = e.pointerType; }
     }, true);
     const svgPt = (ev) => {
       const pt = $('scale').createSVGPoint();
@@ -832,7 +832,8 @@
         st.L = targetPan(st.eq.a, st.eq.b);
         st.R = targetPan(st.eq.c, st.eq.d);
         renderScale(); renderEq();
-        setTimeout(checkBuild, 300);
+        const eq = st.eq;
+        setTimeout(() => { if (st.eq === eq) checkBuild(); }, 300);   // とちゅうで問題をかえたら何もしない
       });
     } else {
       const m = st.mode;
@@ -1340,6 +1341,7 @@
 
   // ===== ならべるチェック =====
   function checkBuild() {
+    if (st.phase !== 'build') return;   // 2度押しで、式のきろくが はじめにもどらないように
     const okL = samePan(st.L, targetPan(st.eq.a, st.eq.b));
     const okR = samePan(st.R, targetPan(st.eq.c, st.eq.d));
     if (okL && okR) {
@@ -1403,8 +1405,12 @@
         左辺 = ${lv.text}、右辺 = ${rv.text}。同じ重さでつり合った!⚖️<br>そうさ回数:${st.ops}回</div>
       <div class="go">タップでつぎの問題へ!</div>`;
     $('overlay').classList.remove('hidden');
+    wonAt = Date.now();
   }
-  $('overlay').addEventListener('pointerdown', () => {
+  // 出た直後のタップ(パーツをタップしてクリアしたときの指)では、つぎへ進まない
+  let wonAt = 0;
+  $('overlay').addEventListener('click', () => {
+    if (Date.now() - wonAt < 500) return;
     $('overlay').classList.add('hidden');
     const n = MODES[st.mode].probs.length;
     const next = (st.probIdx === 'rand' || st.probIdx === 'custom')

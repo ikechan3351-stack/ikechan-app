@@ -90,8 +90,9 @@
   }
   .card h3 { margin: 0; font-size: clamp(1rem, 2vmin, 1.15rem); color: var(--accent-dark); }
   .note { margin: 0; font-size: 1rem; font-weight: bold; text-align: center; line-height: 1.7; color: #455a64; }
-  .fig { display: block; width: 100%; height: auto; max-height: 50vh; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .fig { display: block; width: 100%; height: auto; max-height: 50vh; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   .fig text { font-family: inherit; font-weight: 900; pointer-events: none; }
+  #dSvg { touch-action: none; }   /* つまみを ドラッグする 図だけ */
   .fig .sec { cursor: pointer; }
   .info { margin: 0; text-align: center; font-weight: 900; font-size: clamp(1.1rem, 3vmin, 1.5rem); line-height: 1.8; background: #f3f4fb; border-radius: 14px; padding: 4px 10px; min-height: 2.2em; }
   .verdict { margin: 0; text-align: center; font-weight: 900; border-radius: 14px; padding: 4px 12px; line-height: 1.8; }
@@ -307,7 +308,7 @@ const PAT_DEFS = `<defs>
   <pattern id="p5" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="${COL[5]}"/><line x1="4" y1="0" x2="4" y2="8" stroke="#757575" stroke-width="2"/></pattern>
 </defs>`;
 // その他は いつも 灰色・たて線
-const patOf = (items, i) => (items[i].other ? 5 : Math.min(i, 4));
+const patOf = (items, i) => (items[i].other ? 5 : Math.min(i, items.some((x) => x.other) ? 4 : 5));
 
 /* =========================================================
    3. データと 割合の 計算（★ここが きほん）
@@ -349,6 +350,7 @@ const PIE = { cx: 300, cy: 170, r: 130 };
 function barSVG(items, opt = {}) {
   const { x0, W, y, H } = BAR, upto = opt.upto ?? items.length;
   let t = '', acc = 0;
+  const ends = [-99, -99, -99];   // せまい 部分の 名前を グラフの 上に 書く ときの、だんごとの 右はし
   items.forEach((it, i) => {
     const x = x0 + (acc / 100) * W, w = (it.pct / 100) * W;
     if (i < upto) {
@@ -356,6 +358,14 @@ function barSVG(items, opt = {}) {
       if (opt.labels !== false && w > 34) {
         t += `<text x="${x + w / 2}" y="${y + H / 2 - 4}" font-size="${w > 70 ? 16 : 12}" text-anchor="middle" fill="#263238" style="paint-order:stroke;stroke:#fff;stroke-width:4px">${esc(it.name)}</text>`;
         if (opt.pctLabels !== false) t += `<text x="${x + w / 2}" y="${y + H / 2 + 18}" font-size="${w > 70 ? 16 : 12}" text-anchor="middle" fill="#263238" style="paint-order:stroke;stroke:#fff;stroke-width:4px">${it.pct}%</text>`;
+      } else if (opt.labels !== false && w > 0) {
+        // せまい 部分（6％まで）は、名前を グラフの 上に 書く。となりと 重なる ときは 1だん 上へ
+        const lab = it.name + (opt.pctLabels !== false ? ` ${it.pct}%` : ''), lw = lab.length * 13, cx = Math.min(x + w / 2, 612 - lw / 2);
+        const row = ends.findIndex((e) => cx - lw / 2 > e + 4);
+        if (row >= 0) {
+          ends[row] = cx + lw / 2;
+          t += `<line x1="${x + w / 2}" y1="${y + 10}" x2="${x + w / 2}" y2="${y - 5 - row * 15}" stroke="#546e7a" stroke-width="1.5"/><text x="${cx}" y="${y - 7 - row * 15}" font-size="13" text-anchor="middle" fill="#263238" style="paint-order:stroke;stroke:#fff;stroke-width:4px">${esc(lab)}</text>`;
+        }
       }
     }
     acc += it.pct;
@@ -547,7 +557,7 @@ VIEWS.read = (() => {
       const save = BAR.y; BAR.y = y;
       const s = barSVG(items, {});
       BAR.y = save;
-      return `<text x="10" y="${y + 40}" font-size="15" fill="#37474f">${side.year}</text><text x="600" y="${y - 6}" font-size="14" text-anchor="end" fill="#37474f">${ZENTAI} ${side.total}人</text>` + s;
+      return `<text x="10" y="${y + 40}" font-size="15" fill="#37474f">${side.year}</text><text x="600" y="${y - 6}" font-size="14" text-anchor="end" fill="#37474f">全体 ${side.total}人</text>` + s;
     };
     $('#rCmp').innerHTML = PAT_DEFS + draw1(CMP.a, 20) + draw1(CMP.b, 160);
     const v = $('#rCmpV');
@@ -595,7 +605,7 @@ VIEWS.draw = (() => {
           ${TEACHER ? '<button class="act-btn b-teacher" id="dAutoAll">▶ じどうで かく</button>' : ''}
         </div>
       </div>`;
-    $('#dCalc').addEventListener('click', () => { calcd = true; placed = 0; hist = []; sfx.tap(); drawTable(); drawGraph(); });
+    $('#dCalc').addEventListener('click', () => { if (noData()) return; calcd = true; placed = 0; hist = []; sfx.tap(); drawTable(); drawGraph(); });
     $('#dAdd').addEventListener('click', () => { if (rows.length >= 6) { say('6こ までに して いるよ', 'warn'); return; } let k = 1; while (rows.some((r) => r[0] === `こうもく${k}`)) k++;   // 同じ 名前に ならない ように 番号を つける
       rows.splice(rows.length - (rows.some((r) => r[0] === 'その他') ? 1 : 0), 0, [`こうもく${k}`, 5]); changed(); });
     $('#dDel').addEventListener('click', () => { if (rows.length <= 2) { say('2こ より へらせないよ', 'warn'); return; } rows.splice(rows.length - (rows[rows.length - 1][0] === 'その他' ? 2 : 1), 1); changed(); });
@@ -610,6 +620,7 @@ VIEWS.draw = (() => {
   }
   function changed() { calcd = false; placed = 0; save(); drawTable(); drawGraph(); sfx.tap(); }
   const data = () => makeItems(rows.map((r) => [r[0], r[1]]));
+  const noData = () => { if (rows.some((r) => r[1] > 0)) return false; say('数を 入れてね（ぜんぶ 0だと 割合は 計算できないよ）', 'warn'); sfx.soft(); return true; };
   function drawTable() {
     const { items, total, adj } = data();
     // 計算する 前は 入れた 順、計算した あとは 割合の 大きい 順（その他は 最後）
@@ -691,7 +702,8 @@ VIEWS.draw = (() => {
     const { items } = data();
     if (placed >= items.length - 1) { drawGraph(); return; }
     const target = cumul(items, placed), it = items[placed], start = placed ? cumul(items, placed - 1) : 0;
-    if (p === target) { placed++; sfx.lock(); if (placed >= items.length - 1) { sfx.done(); cheer('できた！'); } drawGraph(); return; }
+    if (p === target || (kind === 'pie' && target === 100 && p === 0)) { placed++;   // 円グラフの 100は 0と 同じ ところ
+      sfx.lock(); if (placed >= items.length - 1) { sfx.done(); cheer('できた！'); } drawGraph(); return; }
     sfx.soft(); shake($('#dSvg'));
     drawGraph();
     if (p === it.pct && start > 0) say(`${it.pct} の 目もりは、0 から ${it.pct}％。${esc(it.name)}は ${start} から はじまるので、${start}＋${it.pct}＝<b>${target}</b> の ところだよ`, 'warn');
@@ -700,6 +712,7 @@ VIEWS.draw = (() => {
   function autoNext() { const { items } = data(); if (!calcd || placed >= items.length - 1) return; tryPlace(cumul(items, placed)); }
   async function autoAll() {
     if (auto) { auto = false; return; }
+    if (noData()) return;
     auto = true; $('#dAutoAll').textContent = '■ とめる';
     if (!calcd) { calcd = true; drawTable(); }
     placed = 0; drawGraph();
@@ -749,7 +762,7 @@ const NAMES = [
   { t: '好きな 教科', names: ['算数', '体育', '図工', '国語'] },
 ];
 VIEWS.quiz = (() => {
-  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, prevKey = '';
+  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, answeredAt = 0, prevKey = '';
   const KIND_NAME = { read: '目もりを 読む', amount: '量を もとめる', times: '何倍', calc: `${WARIAI}を 計算`, cmp: '2つの グラフ' };
   // 4つ＋その他 の 割合（5の 倍数で 合計 100）
   function randItems() {
@@ -845,7 +858,7 @@ VIEWS.quiz = (() => {
     else if (q.kind === 'amount' || q.kind === 'times') svg.innerHTML = PAT_DEFS + barSVG(q.items, {});
     else if (q.kind === 'cmp') {
       svg.setAttribute('viewBox', '0 0 620 300');
-      const one = (t, p, y, lab) => { const it = [{ name: '外遊び', pct: p }, { name: 'その他の 遊び', pct: 100 - p, other: true }]; const s = BAR.y; BAR.y = y; const g = barSVG(it, {}); BAR.y = s; return `<text x="10" y="${y + 40}" font-size="15" fill="#37474f">${lab}</text><text x="600" y="${y - 6}" font-size="14" text-anchor="end" fill="#37474f">${ZENTAI} ${t}人</text>` + g; };
+      const one = (t, p, y, lab) => { const it = [{ name: '外遊び', pct: p }, { name: 'その他の 遊び', pct: 100 - p, other: true }]; const s = BAR.y; BAR.y = y; const g = barSVG(it, {}); BAR.y = s; return `<text x="10" y="${y + 40}" font-size="15" fill="#37474f">${lab}</text><text x="600" y="${y - 6}" font-size="14" text-anchor="end" fill="#37474f">全体 ${t}人</text>` + g; };
       svg.innerHTML = PAT_DEFS + one(q.ta, q.pa, 20, '去年') + one(q.tb, q.pb, 160, '今年');
     }
     if (q.kind !== 'cmp') svg.setAttribute('viewBox', '0 0 620 160');
@@ -864,7 +877,7 @@ VIEWS.quiz = (() => {
   function drawBox() { const b = $('#qBox'); b.classList.toggle('empty', !input); b.textContent = input || 'こたえを 入れてね'; }
   function key(k) {
     if (q.kind === 'cmp') return;
-    if (k === 'ok') { if (answered) next(); else numAns(); return; }
+    if (k === 'ok') { if (answered) { if (Date.now() - answeredAt > 700) next(); } else numAns(); return; }
     if (answered) return;
     if (k === 'del') input = input.slice(0, -1);
     else if (k === 'clr') input = '';
@@ -878,7 +891,7 @@ VIEWS.quiz = (() => {
     return `<div class="trip"><h4>あなたの つまずき：「${TRIP[t].name}」</h4><p>${TRIP[t].tip()}</p></div>`;
   }
   function correct() {
-    answered = true;
+    answered = true; answeredAt = Date.now();
     if (tries === 1) firstOK++;
     sfx.correct(); cheer('せいかい！');
     $('#qFb').innerHTML = `<p class="fb ok">せいかい！ ${answerText()}</p>`;
@@ -891,7 +904,7 @@ VIEWS.quiz = (() => {
     sfx.soft(); shake($('#qText'));
     let html = `<p class="fb ng">ざんねん… こたえは ${answerText()}。つぎの もんだいで ためして みよう</p>`;
     if (yn === 'yes' && q.ans === 'no') html += tripBox('amount');
-    answered = true;
+    answered = true; answeredAt = Date.now();
     $('#qFb').innerHTML = html;
     $('#qNext').hidden = false;
   }
@@ -907,7 +920,7 @@ VIEWS.quiz = (() => {
     let html = `<p class="fb ng">${tries >= 2 ? 'ざんねん… こたえを たしかめて、つぎの もんだいで ためして みよう' : 'おしい！ もう いちど 考えよう'}</p>`;
     if (t && !q.tripHTML) q.tripHTML = tripBox(t);
     if (q.tripHTML) html += q.tripHTML;
-    if (tries >= 2) { answered = true; html += `<p class="fb ans" style="margin-top:6px">こたえは ${answerText()}</p>`; $('#qNext').hidden = false; }
+    if (tries >= 2) { answered = true; answeredAt = Date.now(); html += `<p class="fb ans" style="margin-top:6px">こたえは ${answerText()}</p>`; $('#qNext').hidden = false; }
     else { input = ''; drawBox(); }
     $('#qFb').innerHTML = html;
   }
@@ -973,14 +986,14 @@ setMode('read');
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, fingerType = '', downType = '';   // いま動かしている指・ペン
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; fingerType = downType; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downType = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === fingerType) { finger = null; downType = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの 手のひらでは かわらない）
     e.stopImmediatePropagation();
   }, true);
 })();

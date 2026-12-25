@@ -106,6 +106,9 @@
   .play-main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 10px; align-items: start; }
   .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   @media (max-width: 760px) { .play-main { grid-template-columns: 1fr; } }
+  @media (min-width: 901px) and (max-width: 1240px) {   /* 「ワークシート」が テンキーに かぶらない ように、右下に よこ向きで おく */
+    body > .ws-open { top: auto; bottom: 10px; right: 14px; transform: none; writing-mode: horizontal-tb; border-radius: 999px; padding: 10px 18px; min-height: 48px; }
+  }
 
   /* しき（さくらんぼを つける ところ） */
   .eq-card { position: relative; padding: 14px 10px 10px; }
@@ -118,6 +121,7 @@
   .eq.has-cherry { padding-bottom: 1.45em; }
   .eq.has-cherry.two { padding-bottom: 1.9em; }   /* 5と5：さくらんぼの 下に「10」の しるし */
   .eq .op, .eq .word { color: #6d4c41; padding: 0 0.06em; }
+  .eq.has-cherry.two .op { padding: 0 0.18em; }   /* 5と5：2つの さくらんぼが かさならない ように */
   .eq .word { font-size: 0.6em; align-self: center; }
   .tok { position: relative; display: inline-flex; flex-direction: column; align-items: center; }
   .num { display: inline-block; min-width: 0.7em; padding: 0 0.08em; border-radius: 0.15em; text-align: center; transition: background 0.3s, color 0.3s; }
@@ -1482,14 +1486,17 @@ function endStroke() {
   judgeRing(touched);
 }
 // 1つ タップした とき：10に なる 2つの うちの 1つなら、2つとも かこむ
+// 同じ 数に 分かれた とき（8＋4＝8＋2と2 など）は、どちらの □でも 正しい
+const sameBox = k => k[0] === 'c' && P.method !== 'gogo' && P.br[0].want === P.br[1].want ? P.ring.find(r => r[0] === 'c') || k : k;
 function tapOne(k) {
-  P.sel.clear();
+  P.sel.clear(); k = sameBox(k);
   if (P.ring.includes(k)) { SFX.pop(); run(my => makeDone(my)); return; }
   render();
   miss(2, 'おしい！ その 2つで 10に なるかな？');
 }
 function judgeRing(set) {
   const want = P.ring;
+  if (set.size === 2) { const m = new Set([...set].map(sameBox)); if (m.size === 2) set = m; }
   const hasBoth = want.every(k => set.has(k));
   if (hasBoth && set.size === 2) { run(my => makeDone(my)); return; }
   if (hasBoth) { P.sel.clear(); render(); bubble('2つだけ かこもう。'); return; }
@@ -1868,6 +1875,7 @@ $('#resMap').onclick = goMap;
 $('#pad').addEventListener('click', e => { const bt = e.target.closest('button'); if (bt) typeDigit(bt.dataset.d); });
 document.addEventListener('keydown', e => {
   if ($('#scrPlay').hidden || !P) return;
+  if (e.isComposing || (e.target.closest && e.target.closest('input, textarea, select, dialog, .ws-panel'))) return;   // ワークシートに 書いている とき
   if (/^[0-9]$/.test(e.key)) typeDigit(e.key);
   else if (e.key === 'Backspace') typeDigit('del');
   else if (e.key === 'Enter') { if (P.learn) pressNext(); else if (!$('#btnNext').hidden) nextProblem(); else typeDigit('ok'); }
@@ -2047,14 +2055,16 @@ goHome();
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '';   // いま動かしている指と、その種類（ゆび・ペン・マウス）
+  const types = {};
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = types[id]; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    if (type === 'pointerdown') types[e.pointerId] = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; return; }   // 前の指は もう はなれている（ペンのときに ふれた 手のひらは ちがう種類なので 無視する）
     e.stopImmediatePropagation();
   }, true);
 })();

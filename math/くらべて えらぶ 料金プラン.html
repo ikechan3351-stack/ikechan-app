@@ -420,11 +420,12 @@ function recommend() {
   st.my = $('#myX').value;
   const b = bands(st.ids, sc.xmax).find(r => v.cmp(r.to) <= 0) || bands(st.ids, sc.xmax).slice(-1)[0];
   const exact = st.ids.map(k => [k, costOf(st.plans[k], v, sc.xmax)]).sort((p, q) => p[1].cmp(q[1]));
+  const tie = exact.filter(q => q[1].equals(exact[0][1])).map(q => q[0]);
   const near = bands(st.ids, sc.xmax).map(r => r.to).filter(t => Math.abs(+t - +v) <= sc.xmax * 0.08 && !t.equals(sc.xmax));
-  $('#myOut').innerHTML = '<div class="msg good">' + dec(v) + sc.unit + ' なら、<b style="color:' + COL[exact[0][0]] + '">プラン' + exact[0][0] + '</b>（' + yen(exact[0][1]) + '）がおすすめ。' +
-    (b.best.length === 1 ? 'グラフで ' + dec(b.from) + '〜' + dec(b.to) + sc.unit + ' のあいだは、プラン' + b.best + ' の線がいちばん下にある。' : '') +
+  $('#myOut').innerHTML = '<div class="msg good">' + dec(v) + sc.unit + ' なら、' + (tie.length > 1 ? '<b>プラン' + tie.join('とプラン') + '</b> が同じ料金（' + yen(exact[0][1]) + '）でいちばん安い。' : '<b style="color:' + COL[exact[0][0]] + '">プラン' + exact[0][0] + '</b>（' + yen(exact[0][1]) + '）がおすすめ。') +
+    (tie.length === 1 && b.best.length === 1 ? 'グラフで ' + dec(b.from) + '〜' + dec(b.to) + sc.unit + ' のあいだは、プラン' + b.best + ' の線がいちばん下にある。' : '') +
     (near.length ? '<br>ただし、' + near.map(t => dec(t) + sc.unit).join('・') + ' の近くで得なプランが入れかわるので、使う量が少し変わると逆になるかも。' : '') + '</div>';
-  st.last = { basho: sc.name, plan: st.ids.map(k => k + '：' + planLine(k)).join(' ／ '), kouten: crossText(), handan: dec(v) + sc.unit + ' ならプラン' + exact[0][0] };
+  st.last = { basho: sc.name, plan: st.ids.map(k => k + '：' + planLine(k)).join(' ／ '), kouten: crossText(), handan: dec(v) + sc.unit + (tie.length > 1 ? ' ならプラン' + tie.join('とプラン') + 'は同じ料金' : ' ならプラン' + exact[0][0]) };
 }
 const planLine = k => { const p = st.plans[k]; return p.type === 'lin' ? pieceSrc(piecesOf(p, scene().xmax)[0]) : p.type === 'free' ? '無料分' + p.free + scene().unit + 'まで' + p.base + '円、こえて1あたり' + p.rate + '円' : '段階料金'; };
 const crossText = () => { const c = crossings(st.plans[st.pair[0]], st.plans[st.pair[1]], scene().xmax).filter(q => !q.same); return c.length ? c.map(q => '(' + S(q.x) + ', ' + S(q.y) + ')').join(' ') : 'なし'; };
@@ -507,7 +508,7 @@ function checkMission() {
 function renderEqMode() {
   const sc = scene();
   let h = '<div class="msg info">場面カードの料金表を読んで、' + vH('y') + '＝' + vH('a') + vH('x') + '＋' + vH('b') + ' の形にしよう。無料分ありのプランは、<b>無料分をこえたとき</b>の式。</div>';
-  st.ids.filter(k => st.plans[k].type !== 'step').forEach(k => {
+  st.ids.filter(k => sc.plans[k].type !== 'step').forEach(k => {
     const s = st.eqIn[k] || (st.eqIn[k] = { a: '', b: '', ok: false });
     h += '<div class="sent" style="color:' + COL[k] + '">' + MARK[k] + ' プラン' + k + '　' + vH('y') + '＝<input class="num ' + (s.ok ? 'ok' : '') + '" data-ea="' + k + '" value="' + s.a + '" inputmode="decimal"' + (s.ok ? ' disabled' : '') + '>' + vH('x') + '＋<input class="num ' + (s.ok ? 'ok' : '') + '" data-eb="' + k + '" value="' + s.b + '" inputmode="decimal"' + (s.ok ? ' disabled' : '') + '></div>';
   });
@@ -516,10 +517,10 @@ function renderEqMode() {
 }
 function checkEqMode() {
   const sc = scene(); let msgT = null, allOk = true;
-  st.ids.filter(k => st.plans[k].type !== 'step').forEach(k => {
+  st.ids.filter(k => sc.plans[k].type !== 'step').forEach(k => {   // 読むのは場面カードの料金表（スライダーで変えた値ではない）
     const s = st.eqIn[k]; if (s.ok) return;
     s.a = $('[data-ea="' + k + '"]').value; s.b = $('[data-eb="' + k + '"]').value;
-    const a = parseNum(s.a), b = parseNum(s.b), p = st.plans[k], pcs = piecesOf(p, sc.xmax), pc = pcs[pcs.length - 1];
+    const a = parseNum(s.a), b = parseNum(s.b), p = sc.plans[k], pcs = piecesOf(p, sc.xmax), pc = pcs[pcs.length - 1];
     if (a && b && a.equals(pc.a) && b.equals(pc.b)) { s.ok = true; return; }
     allOk = false;
     if (a && b && a.equals(pc.b) && b.equals(pc.a) && !pc.a.equals(pc.b)) msgT = msgT || ['baseRate', 'プラン' + k];

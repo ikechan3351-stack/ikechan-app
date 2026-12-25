@@ -580,27 +580,38 @@ VIEWS.komi = (() => {
     let x = 20, h = '';
     const maxRows = 2;
     list.forEach((k, j) => {
-      const m = mats[k], cols = Math.ceil(m.area / maxRows), w = cols * S, y0 = 62;
+      const m = mats[k], cols = Math.ceil(m.area / maxRows), w = cols * S, y0 = 62, slot = Math.max(w, 138);   // せまい マットでも 字が となりと 重ならない はば
+      x += (slot - w) / 2;
       h += `<text x="${x + w / 2}" y="26" text-anchor="middle" font-size="26" font-weight="900" fill="#37474f">${m.name}</text><text x="${x + w / 2}" y="50" text-anchor="middle" font-size="18" font-weight="bold" fill="#546e7a">${m.area}m²・${m.n}人</text>`;
       for (let c = 0; c < m.area; c++) {
         const cx = x + Math.floor(c / maxRows) * S, cy = y0 + (c % maxRows) * S;
         h += `<rect x="${cx}" y="${cy}" width="${S}" height="${S}" fill="${MAT_COL[k]}" stroke="#795548" stroke-width="2"/>`;
       }
-      h += `<rect x="${x}" y="${y0}" width="${w}" height="${maxRows * S}" fill="none" stroke="#4e342e" stroke-width="4"/>`;
+      const odd = m.area % 2;   // 広さが 奇数の ときは、右下の 1マスが ない 形
+      h += `<path d="M${x},${y0} h${w} v${odd ? S : maxRows * S} ${odd ? `h${-S} ${cols > 1 ? `v${S} h${S - w}` : ''}` : `h${-w}`} Z" fill="none" stroke="#4e342e" stroke-width="4"/>`;
       if (!level) {
-        scatter(m, k).forEach((p) => { h += `<text x="${x + 10 + p.x * (w - 20)}" y="${y0 + 26 + p.y * (maxRows * S - 34)}" font-size="22" text-anchor="middle">🧒</text>`; });
+        scatter(m, k).forEach((p) => {
+          let px = x + 10 + p.x * (w - 20), py = y0 + 26 + p.y * (maxRows * S - 34);
+          if (odd) {   // ない マスには 立たない ように、広さに あわせて ならべる
+            const u = p.x * m.area / 2, full = cols - 1;
+            if (u < full) px = x + 10 + u / full * (full * S - 20);
+            else { px = x + full * S + 10 + (u - full) * 2 * (S - 20); py = y0 + 26 + p.y * (S - 34); }
+          }
+          h += `<text x="${px}" y="${py}" font-size="22" text-anchor="middle">🧒</text>`;
+        });
       } else {
         // ならす：マスごとに 同じ 人数（わりきれない ぶんは 小さく 書く）
         const each = m.n / m.area, base = Math.floor(each);
         let extra = m.n - base * m.area;
         for (let c = 0; c < m.area; c++) {
           const cx = x + Math.floor(c / maxRows) * S, cy = y0 + (c % maxRows) * S, cnt = base + (extra-- > 0 ? 1 : 0);
-          for (let q = 0; q < cnt; q++) h += `<text x="${cx + 12 + (q % 2) * 22}" y="${cy + 22 + Math.floor(q / 2) * 20}" font-size="17" text-anchor="middle">🧒</text>`;
+          const nc = cnt > 4 ? Math.ceil(Math.sqrt(cnt)) : 2, d = 44 / nc, fs = cnt > 4 ? d * 0.8 : 17;   // 1マスに おおぜいの ときは 小さく して 中に おさめる
+          for (let q = 0; q < cnt; q++) h += `<text x="${cx + 1 + d * (q % nc + 0.5)}" y="${cy + (cnt > 4 ? d * 0.85 : 22) + Math.floor(q / nc) * (cnt > 4 ? d : 20)}" font-size="${fs}" text-anchor="middle">🧒</text>`;
         }
         const t = per === 'm2' ? `1m²${ATARI} ${fmtq(each)}人` : `1人${ATARI} ${fmtq(m.area / m.n)}m²`;
         h += `<text x="${x + w / 2}" y="${y0 + maxRows * S + 34}" text-anchor="middle" font-size="${list.length > 2 ? 18 : 22}" font-weight="900" fill="#283593" stroke="#fff" stroke-width="4" paint-order="stroke">${t}</text>`;
       }
-      x += w + G;
+      x += w + (slot - w) / 2 + G;
     });
     $('#kFig').setAttribute('viewBox', `0 0 ${Math.max(x, 400)} 210`);
     $('#kFig').innerHTML = h;
@@ -615,7 +626,7 @@ VIEWS.komi = (() => {
     $('#kEdit').innerHTML = list.map((k) => `<div class="ed-row"><b>${mats[k].name}</b> ${HIROSA} ${stepper(`ka${k}`, mats[k].area, `${mats[k].name}の 広さ`)} m²　${NINZUU} ${stepper(`kn${k}`, mats[k].n, `${mats[k].name}の 人数`)} 人</div>`).join('');
     $('#kEdit').querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => editMat(b.dataset.st, +b.dataset.d, true)));
     $('#kEdit').querySelectorAll('input').forEach((el) => el.addEventListener('change', () => editMat(el.id, Math.round(+el.value), false)));
-    captureNow = () => ({ scene: `マット ${list.map((k) => mats[k].name).join('・')}`, area: list.map((k) => mats[k].area + 'm²').join('、'), n: list.map((k) => mats[k].n + '人').join('、'), per1: list.map((k) => fmtq(mats[k].n / mats[k].area) + '人').join('、'), perp: list.map((k) => fmtq(mats[k].area / mats[k].n) + 'm²').join('、') });
+    captureNow = () => ({ scene: `マット ${list.map((k) => mats[k].name).join('・')}`, area: list.map((k) => mats[k].area + 'm²').join('、'), n: list.map((k) => mats[k].n + '人').join('、'), per1: level || answered[pair] ? list.map((k) => fmtq(mats[k].n / mats[k].area) + '人').join('、') : '（とちゅう）', perp: level || answered[pair] ? list.map((k) => fmtq(mats[k].area / mats[k].n) + 'm²').join('、') : '（とちゅう）' });
   }
   const fmtq = (v) => (Math.abs(r2(v) - v) < 1e-9 ? String(r2(v)) : `約${r2(v)}`);   // わりきれる ときは 「約」を つけない
   function editMat(id, v, rel) {
@@ -628,8 +639,9 @@ VIEWS.komi = (() => {
   function answer(a) {
     const list = idxs(), dens = list.map((k) => mats[k].n / mats[k].area), mx = Math.max(...dens);
     const tops = list.filter((k, i) => Math.abs(dens[i] - mx) < 1e-9);
-    const right = list.length === 2 && tops.length === 2 ? 'same' : String(tops[0]);
-    if (a === right) {
+    // 2まいが 同じ なら「同じ」。3まいの ときは、いちばんが 2つ あれば どちらでも せいかい
+    const right = list.length === 2 && tops.length === 2 ? a === 'same' : tops.map(String).includes(a);
+    if (right) {
       answered[pair] = true; sfx.correct(); cheer('せいかい！');
       $('#kFb').innerHTML = `<p class="fb ok">せいかい！ 1m²${ATARI}の ${NINZUU}が 多い ほうが ${KON}んで いる（${list.map((k) => `${mats[k].name} ${fmtq(mats[k].n / mats[k].area)}人`).join('、')}）</p>`;
       drawMat(); return;
@@ -771,7 +783,7 @@ VIEWS.one = (() => {
       h += `<path d="M${X(o.c)},${yT - 38} Q${xm},${yT - 60} ${X(1) + 6},${yT - 38}" fill="none" stroke="#2e7d32" stroke-width="3" marker-end="url(#oa)"/><text x="${xm}" y="${yT - 54}" font-size="20" text-anchor="middle" fill="#2e7d32" font-weight="bold">÷${o.c}</text>`;
       h += `<path d="M${X(o.c)},${yB + 42} Q${xm},${yB + 64} ${X(1) + 6},${yB + 42}" fill="none" stroke="#2e7d32" stroke-width="3" marker-end="url(#oa)"/><text x="${xm}" y="${yB + 76}" font-size="20" text-anchor="middle" fill="#2e7d32" font-weight="bold">÷${o.c}</text>`;
     });
-    $('#oFig').setAttribute('viewBox', `0 0 ${W + 60} 450`);
+    $('#oFig').setAttribute('viewBox', `0 -16 ${W + 60} 466`);
     $('#oFig').innerHTML = h;
     $('#oAsk').innerHTML = ans.A === true && ans.B === true ? `<button class="act-btn" data-ob="A">A</button><button class="act-btn" data-ob="B">B</button>` : `<p class="note">①で 1${S.top}${ATARI}を もとめてから えらぼう</p>`;
     $('#oAsk').querySelectorAll('[data-ob]').forEach((b) => b.addEventListener('click', () => choose(b.dataset.ob)));
@@ -902,12 +914,12 @@ VIEWS.speed = (() => {
         if (b <= a) break;
         const g = GROUP[hr % GROUP.length];
         h += `<rect x="${x0 + a * U}" y="${y + 12}" width="${(b - a) * U}" height="28" fill="${g.fill}" stroke="${g.stroke}" stroke-width="2"/>`;
-        if (b >= sp * (hr + 1) - 1e-9) h += `<text x="${x0 + (a + sp / 2) * U}" y="${y + 60}" font-size="15" text-anchor="middle" fill="#455a64" font-weight="bold">${hr + 1}${R('時間目', 'じかんめ')}</text>`;
+        if (b >= sp * (hr + 1) - 1e-9) h += `<text x="${x0 + (a + sp / 2) * U}" y="${y + 60}" font-size="15" text-anchor="middle" fill="#455a64" font-weight="bold">${hr + 1}時間目</text>`;
       }
       h += `<text x="${x0 + go * U}" y="${y + 4}" font-size="34" text-anchor="middle">${i ? '🚙' : '🚗'}</text>`;
-      h += `<text x="${x0 + c.d * U}" y="${y + 84}" font-size="17" text-anchor="end" fill="#37474f" font-weight="bold">${c.d}km を ${c.t}${R('時間', 'じかん')}</text>`;
+      h += `<text x="${x0 + c.d * U}" y="${y + 84}" font-size="17" text-anchor="end" fill="#37474f" font-weight="bold">${c.d}km を ${c.t}時間</text>`;
     });
-    h += `<text x="${x0}" y="270" font-size="18" fill="#546e7a" font-weight="bold">⏱ ${Math.min(runT, 99).toFixed(1)} ${R('時間', 'じかん')}</text>`;
+    h += `<text x="${x0}" y="270" font-size="18" fill="#546e7a" font-weight="bold">⏱ ${Math.min(runT, 99).toFixed(1)} 時間</text>`;
     $('#rFig').setAttribute('viewBox', `0 0 ${W} 285`);
     $('#rFig').innerHTML = h;
     captureNow = () => ({ scene: '走らせて くらべる', area: `A ${cars.A.t}時間・B ${cars.B.t}時間`, n: `A ${cars.A.d}km・B ${cars.B.d}km`, per1: raceAns.A && raceAns.B ? `時速 A ${r2(cars.A.d / cars.A.t)}km・B ${r2(cars.B.d / cars.B.t)}km` : '（とちゅう）', perp: '' });
@@ -1049,7 +1061,7 @@ const QCV = [{ h: 36, m: 600, s: 10 }, { h: 54, m: 900, s: 15 }, { h: 72, m: 120
 const QK = { komi: `${KOMI}ぐあい`, dens: `${R('人口', 'じんこう')}${R('密度', 'みつど')}`, one: `1${ATARI}で くらべる`, rel: `${HAYA}・${MICHI}・${JIKAN}`, conv: `${JISOKU}・${FUNSOKU}・${BYOUSOKU}` };
 
 VIEWS.quiz = (() => {
-  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, prevKey = '';
+  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, answeredAt = 0, prevKey = '';
   function makeQ(slot) {
     for (let t = 0; t < 60; t++) { const r = build(slot); if (r && r.key !== prevKey) { prevKey = r.key; return r; } }
     return build(slot);
@@ -1153,7 +1165,7 @@ VIEWS.quiz = (() => {
   function drawBox() { const b = $('#qBox'); b.classList.toggle('empty', !input); b.textContent = input || 'こたえ'; }
   function key(k) {
     if (!q.pad) return;
-    if (k === 'ok') { if (answered) next(); else padAns(); return; }
+    if (k === 'ok') { if (answered) { if (Date.now() - answeredAt > 700) next(); } else padAns(); return; }
     if (answered) return;
     if (k === 'del') input = input.slice(0, -1);
     else if (k === 'clr') input = '';
@@ -1182,13 +1194,13 @@ VIEWS.quiz = (() => {
     const t = Object.keys(q.wrong).find((k) => q.wrong[k].some(near));
     if (t && !q.tripHTML) q.tripHTML = trip(t);
     let html = `<p class="fb ng">${tries >= 2 ? 'ざんねん…' : 'おしい！ もう いちど 考えよう'}</p>` + q.tripHTML;
-    if (tries >= 2) { answered = true; html += `<p class="fb ok" style="margin-top:6px">こたえは ${q.how}</p>`; $('#qNext').hidden = false; $('#qHint').hidden = true; }
+    if (tries >= 2) { answered = true; answeredAt = Date.now(); html += `<p class="fb ok" style="margin-top:6px">こたえは ${q.how}</p>`; $('#qNext').hidden = false; $('#qHint').hidden = true; }
     else { input = ''; drawBox(); }
     $('#qFb').innerHTML = html;
   }
   function choose(i) {
     if (answered) return;
-    tries++; answered = true;
+    tries++; answered = true; answeredAt = Date.now();
     const c = q.choices[i];
     $$('#qChoices .choice').forEach((b, j) => { b.classList.toggle('right', q.choices[j].ok); b.classList.toggle('wrongc', j === i && !c.ok); });
     if (c.ok) { correct(q.how); return; }
@@ -1197,7 +1209,7 @@ VIEWS.quiz = (() => {
     $('#qNext').hidden = false; $('#qHint').hidden = true;
   }
   function correct(msg) {
-    answered = true;
+    answered = true; answeredAt = Date.now();
     if (tries === 1) firstOK++;
     sfx.correct(); cheer('せいかい！');
     $('#qFb').innerHTML = `<p class="fb ok">せいかい！ ${msg}</p>` + q.tripHTML;

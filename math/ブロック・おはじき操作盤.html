@@ -44,7 +44,8 @@
 
   /* ===== えらんだ ものの ボタン（ペン・くらべる の ときは その 道具） ===== */
   .selbar {
-    display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-height: 52px;
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center; align-content: flex-start;
+    height: 104px; overflow-y: auto; flex: none;   /* 高さを きめて おく：えらんだ ときに 盤が 動かない ように */
     background: #fff; border-radius: 14px; padding: 4px 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08);
   }
   .selbar .hint { font-weight: bold; color: #5c6bc0; font-size: 0.95rem; }
@@ -141,6 +142,9 @@
 
   /* ===== せまい 画面（たての タブレット・スマホ）===== */
   @media (max-width: 760px) {
+    .selbar { height: 64px; flex-wrap: nowrap; overflow: auto hidden; }
+    .selbar > * { flex: none; }
+    .selbar .hint { flex: 1; font-size: 0.8rem; line-height: 1.35; }
     body { overflow: auto; height: auto; min-height: 100dvh; }
     .main { flex-direction: column; flex: none; }
     .palette { width: 100%; overflow-x: auto; overflow-y: hidden; display: flex; gap: 10px; align-items: flex-start; padding: 6px; }
@@ -379,7 +383,7 @@ function moneySVG(v) {
 const CLOCK_R = 110;
 function timeText(t) {
   const h = Math.floor(t / 60) % 12 || 12, m = t % 60;
-  return m ? `${h}じ ${m}ふん` : `${h}じ`;
+  return m ? `${h}じ ${m}${[0, 1, 3, 4, 6, 8].includes(m % 10) ? 'ぷん' : 'ふん'}` : `${h}じ`;
 }
 function clockSVG(p) {
   const t = ((p.t ?? 180) % 720 + 720) % 720, R = CLOCK_R;
@@ -715,6 +719,13 @@ function clampIn(it) {   // 盤面の外に 出ないように する
   it.x = Math.min(WORLD.w - 10, Math.max(10, it.x));
   it.y = Math.min(WORLD.h - 10, Math.max(10, it.y));
 }
+// まとまりで うごかした ときは、ぜんぶを 同じ りょうだけ もどす（1こずつ もどすと はしで かさなる）
+function clampGroup(list) {
+  if (!list.length) return;
+  const back = (vals, max) => { const lo = Math.min(...vals), hi = Math.max(...vals); return lo < 10 ? 10 - lo : hi > max - 10 ? Math.max(10 - lo, max - 10 - hi) : 0; };
+  const dx = back(list.map(it => it.x), WORLD.w), dy = back(list.map(it => it.y), WORLD.h);
+  list.forEach(it => { it.x += dx; it.y += dy; clampIn(it); });
+}
 function toWorld(clientX, clientY) {   // 画面上の 位置 → 盤面の 座標
   const p = board.createSVGPoint(); p.x = clientX; p.y = clientY;
   return p.matrixTransform(board.getScreenCTM().inverse());
@@ -804,9 +815,9 @@ function actDuplicate() {
       if (!gmap.has(it.group)) gmap.set(it.group, nextGroup++);
       c.group = gmap.get(it.group);
     }
-    clampIn(c);
     return c;
   });
+  clampGroup(copies);
   state.items.push(...copies);
   selection = new Set(copies.map(c => c.id));
   render();
@@ -832,7 +843,8 @@ function actRotate() {
     it.rot = Math.round((it.rot + step) * 1000) / 1000 % 360;
   }
   const s = snapDelta(list[0]);
-  list.forEach(it => { it.x += s.dx; it.y += s.dy; clampIn(it); });
+  list.forEach(it => { it.x += s.dx; it.y += s.dy; });
+  clampGroup(list);
   render();
 }
 function actFlip() {
@@ -872,13 +884,17 @@ function actAlign(n) {
   for (const g of groups.values()) {
     const w = Math.max(...g.map(it => dims(it).w)), h = Math.max(...g.map(it => dims(it).h));
     const cols = Math.min(n, g.length), rows = Math.ceil(g.length / n);
-    const gw = cols * (w + gap) + (n === 10 && cols > 5 ? gap * 2 : 0), gh = rows * (h + gap);
+    const bw = cols * (w + gap) + (n === 10 && cols > 5 ? gap * 2 : 0) + gap * 2;
+    const fit = t => Math.max(1, Math.floor((WORLD.h - t) / (h + gap)));   // 下までに はいる だんの 数
     // 下に はいらなければ、右どなりに 列を かえる
-    if (top + gh > WORLD.h && top > top0) { top = top0; left = colRight + gap * 3; }
+    if (rows > fit(top) && top > top0) { top = top0; left = colRight + gap * 3; }
+    if (rows > fit(top)) top = U / 2;
+    const per = fit(top), gw = Math.ceil(rows / per) * bw - gap * 2, gh = Math.min(rows, per) * (h + gap);   // それでも 入らない 分は、まとまりを 分けて 右へ
+    left = Math.max(U / 2, Math.min(left, WORLD.w - gw));
     g.forEach((it, i) => {
       const col = i % n, row = Math.floor(i / n);
-      it.x = left + col * (w + gap) + (n === 10 && col >= 5 ? gap * 2 : 0) + w / 2;
-      it.y = top + row * (h + gap) + h / 2;
+      it.x = left + Math.floor(row / per) * bw + col * (w + gap) + (n === 10 && col >= 5 ? gap * 2 : 0) + w / 2;
+      it.y = top + (row % per) * (h + gap) + h / 2;
       clampIn(it);
     });
     colRight = Math.max(colRight, left + gw);
@@ -1289,7 +1305,9 @@ function endPointer(e, cancelled) {
         const lead = byId(st.id) || byId(st.ids[0]);
         let s = lead ? snapDelta(lead) : { dx: 0, dy: 0 };
         if (lead) { const m = magnetDelta(lead, new Set(st.ids)); if (m) s = m; }
-        st.ids.forEach(i => { const it = byId(i); if (it) { it.x += s.dx; it.y += s.dy; clampIn(it); } });
+        const moved = st.ids.map(byId).filter(Boolean);
+        moved.forEach(it => { it.x += s.dx; it.y += s.dy; });
+        clampGroup(moved);
       }
       pushHistory(st.snap);
     } else if (!cancelled) {
@@ -1660,7 +1678,8 @@ document.addEventListener('keydown', e => {
     const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
     if (!e.repeat) pushHistory();
-    selItems().forEach(it => { it.x += dx; it.y += dy; clampIn(it); });
+    selItems().forEach(it => { it.x += dx; it.y += dy; });
+    clampGroup(selItems());
     render();
   }
 });

@@ -595,12 +595,13 @@ function makeMul(kind) {
   return { a: D(23, 1), b: D(16, 1), p: D(368, 2) };
 }
 VIEWS.hissan = (() => {
-  let pr, step = 0, placed = false, wrong = 0, auto = false, prevKey = '';
+  let pr, step = 0, placed = false, wrong = 0, auto = false, run = 0, prevKey = '';
   function newQ() {
     const kind = pick(['normal', 'normal', 'zero', 'tail']);
     let q; do { q = makeMul(kind); } while (fmt(q.a) + fmt(q.b) === prevKey);
     prevKey = fmt(q.a) + fmt(q.b);
     pr = q; step = 0; placed = false; wrong = 0;
+    captureNow = () => null;   // まだ といて いない もんだいの 答えを きろくしない
   }
   const P = () => pr.a.p + pr.b.p;
   const tail = () => fmt(pr.p) !== fmt(pr.p, true);   // おしりに 0 が ある
@@ -713,10 +714,12 @@ VIEWS.hissan = (() => {
   async function autoPlay() {
     if (auto) { auto = false; return; }
     auto = true; $('#hAuto').textContent = '■ とめる';
+    const my = ++run;   // とめて すぐ おした とき、前の じどうが いっしょに 走らない ように
     while (auto && step < lastStep()) {
       await wait(1200);
+      if (my !== run) return;
       if (!auto) break;
-      if (step === 3 && !placed) tapGap(P()); else { step++; draw(); }
+      if (step === 3 && !placed) tapGap(P()); else if (step < lastStep()) { step++; draw(); }
     }
     if (auto && step === 3 && !placed) tapGap(P());
     auto = false; const b = $('#hAuto'); if (b) b.textContent = '▶ じどうで すすめる';
@@ -735,7 +738,7 @@ const TRIP = {
   big: { name: 'かけると いつも 大きく なる', tip: () => `1 より ${CHII}さい 数を かけると、答えは かけられる数より ${CHII}さく なるよ。80×0.8 は「80円の 0.8こ分」だから 80円より 少ない。` },
 };
 VIEWS.quiz = (() => {
-  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, prevKey = '';
+  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, answeredAt = 0, prevKey = '';
   function makeQ(slot) {
     for (let i = 0; i < 100; i++) {
       if (slot.kind === 'cmp') {
@@ -825,7 +828,7 @@ VIEWS.quiz = (() => {
   }
   function key(k) {
     if (q.kind !== 'calc') return;
-    if (k === 'ok') { if (answered) next(); else calcAns(); return; }
+    if (k === 'ok') { if (answered) { if (Date.now() - answeredAt > 700) next(); } else calcAns(); return; }
     if (answered) return;
     if (k === 'del') input = input.slice(0, -1);
     else if (k === 'clr') input = '';
@@ -839,7 +842,7 @@ VIEWS.quiz = (() => {
     return `<div class="trip"><h4>あなたの つまずき：「${TRIP[t].name}」</h4><p>${TRIP[t].tip()}</p></div>`;
   }
   function correct(msg) {
-    answered = true;
+    answered = true; answeredAt = Date.now();
     if (tries === 1) firstOK++;
     sfx.correct(); cheer('せいかい！');
     $('#qFb').innerHTML = `<p class="fb ok">せいかい！ ${msg}</p>`;
@@ -853,7 +856,7 @@ VIEWS.quiz = (() => {
     sfx.soft(); shake($('#qText'));
     let html = `<p class="fb ng">ざんねん… ${why}</p>`;
     if (c > 0 && q.c < 0) html += tripBox('big');
-    answered = true;
+    answered = true; answeredAt = Date.now();
     $('#qFb').innerHTML = html;
     $('#qNext').hidden = false;
   }
@@ -872,7 +875,7 @@ VIEWS.quiz = (() => {
     if (v && sigDigits(input) === sigDigits(fmt(q.p)) && !q.tripHTML) q.tripHTML = tripBox('pos');
     if (q.tripHTML) html += q.tripHTML;
     if (tries >= 2) {
-      answered = true;
+      answered = true; answeredAt = Date.now();
       html += `<p class="fb ok" style="margin-top:6px">こたえは ${fmt(q.p)}（${q.a.n}×${q.b.n}＝${q.p.n}、${SHOUSUUTEN}より 下は ${q.a.p}＋${q.b.p}＝${q.a.p + q.b.p}けた）</p>`;
       $('#qNext').hidden = false;
     } else { input = ''; drawBox(); }

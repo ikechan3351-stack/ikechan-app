@@ -62,7 +62,7 @@
   /* ===== 数直線 ===== */
   .linebox { position: relative; margin-top: 6px; }
   #line { display: block; width: 100%; height: auto; user-select: none; -webkit-user-select: none; border-radius: 12px; background: #fbfefd; }
-  #line.drill { touch-action: none; cursor: crosshair; }
+  #line.drill { touch-action: pan-y; cursor: crosshair; }
   #line:focus { outline: 4px solid #80cbc4; outline-offset: 2px; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 0.9rem; color: #455a64; margin-top: 6px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -631,7 +631,7 @@ async function doJump() {
     st.jumped = true;
     setExplain(r.steps, '<div class="goal">着地点は ' + numHTML(r.ans, false) + '。　' + exprText(st.a, st.op, st.b) + ' = ' + sgn(r.ans) + '</div>' +
       (st.op === '-' ? '<div class="small">「✏️ ひき算 → たし算に書きかえる」も押してみよう。</div>' : ''));
-  } catch (e) { if (e !== 'cancel') throw e; }
+  } catch (e) { if (e !== 'cancel') throw e; return; }   // とちゅうで別の操作をしたら、ここで終わり
   setBusy(false);
 }
 
@@ -664,7 +664,7 @@ async function doRewrite() {
     st.rewritten = true;
     setExplain(r.steps.map((x, i) => (i ? '' : '<b>書きかえた式 ' + par(a) + '+' + par(-b) + ' では：</b>') + x), '<div class="goal">上のジャンプ（ひき算）と、下のジャンプ（たし算）は、同じ着地点 ' + numHTML(ans, false) + ' ！</div>' +
       '<div>' + par(b) + ' を<b>ひく</b>（反対の' + (b ? dirWord(-b) : '') + 'へ）＝ ' + par(-b) + ' を<b>たす</b>（' + (b ? dirWord(-b) : '') + 'へ）。ひく数の符号を変えると、向きも反対になるから、ひき算はたし算に直せる。</div>');
-  } catch (e) { if (e !== 'cancel') throw e; }
+  } catch (e) { if (e !== 'cancel') throw e; return; }   // とちゅうで別の操作をしたら、ここで終わり
   setBusy(false);
 }
 
@@ -735,7 +735,7 @@ function genProblem(f = {}) {
 function newDrill(f) {
   const D = st.drill;
   const p = genProblem(f);
-  Object.assign(D, p, { pred: null, checked: false, diag: null });
+  Object.assign(D, p, { pred: null, checked: false, diag: null, serial: (D.serial || 0) + 1 });
   clearDrawing();
   renderRewrite();
   renderExpr(D.a, D.op, D.b, null);
@@ -816,7 +816,9 @@ async function check() {
   const s = loadStats();
   s.n++; if (!dg) s.ok++; else s.trips[dg.type]++;
   Worksheet.appData('drill', s);
+  const sn = D.serial;
   await replay();
+  if (D.serial !== sn || st.mode !== 'drill') return;   // 再生中に「つぎの問題」などへ進んだら、前の問題の結果は出さない
   renderExpr(D.a, D.op, D.b, ans);
   showResult();
   renderStats();
@@ -842,7 +844,7 @@ async function replay() {
       drawArc(newArcLayer(), w1, w1 + w2, { h: 62, below: true, kind: 'wrong', label: 'あなたの考え' });
     }
     setExplain(r.steps, '<div class="goal">着地点は ' + numHTML(ans, false) + '。</div>');
-  } catch (e) { if (e !== 'cancel') throw e; }
+  } catch (e) { if (e !== 'cancel') throw e; return; }   // とちゅうで別の操作をしたら、ここで終わり
   setBusy(false);
 }
 
@@ -894,7 +896,7 @@ async function drillRewrite() {
     [...L.arrows.children].slice(keep).forEach(n => n.setAttribute('data-below', '1'));
     renderRewrite(D.a, D.b, ans);
     setExplain(r.steps, '<div class="goal">たし算に直しても、同じ着地点 ' + numHTML(ans, false) + '。</div>');
-  } catch (e) { if (e !== 'cancel') throw e; }
+  } catch (e) { if (e !== 'cancel') throw e; return; }   // とちゅうで別の操作をしたら、ここで終わり
   setBusy(false);
 }
 
@@ -1057,14 +1059,16 @@ setMode(st.mode);
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '';   // いま動かしている指と、その種類（ペン・指・マウス）
+  let now = '';                    // いま とどいた動きの種類
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = now; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    now = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && now === kind) { finger = null; return; }   // 前の指は もう はなれている（ペンのあいだの手のひらは のぞく）
     e.stopImmediatePropagation();
   }, true);
 })();

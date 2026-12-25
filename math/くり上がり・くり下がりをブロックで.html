@@ -1079,6 +1079,8 @@ function cherryHTML(c) {
 function renderCalc() {
   const c = curStep().calc || {};
   const cherry = state.method !== 'hissan';
+  // れんしゅうの レベル1（1年）では、2年で ならう ひっさんを 出さない
+  $('#side').hidden = state.mode === 'drill' && settings.level === 1 && !cherry;
   $('#calcTitle').textContent = cherry ? 'さくらんぼ けいさん' : 'ひっさん';
   $('#calcView').innerHTML = cherry ? cherryHTML(c) : hissanHTML(c);
 }
@@ -1153,7 +1155,10 @@ function renderSettings() {
 }
 function render() {
   document.body.className = [`mode-${state.mode}`, settings.ruby ? '' : 'no-ruby', calm() ? 'calm' : ''].join(' ').trim();
-  renderSetup(); renderDisplay(); renderBoard(); renderCalc(); renderSteps(); renderControls(); renderSettings();
+  renderSetup(); renderDisplay(); renderBoard();
+  // ばらが 10こ ない ときは かこめないので、ブロックの 上から 指で がめんを 上下に うごかせるように する
+  $('#board').style.touchAction = $$('#btable .bara:not(.ghost)').length >= 10 ? 'none' : 'pan-y';
+  renderCalc(); renderSteps(); renderControls(); renderSettings();
 }
 
 // ブロックの 大きさを 画面に あわせる
@@ -1622,7 +1627,8 @@ let drag = null;
 const board = $('#board'), lasso = $('#lasso');
 board.addEventListener('pointerdown', (e) => {
   if (ui.busy || !e.isPrimary || (e.button !== undefined && e.button > 0)) return;
-  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, target: e.target.closest('.piece') };
+  if (drag && drag.type !== e.pointerType) return;   // ペンで かこんでいる とちゅうに 手のひらが ふれても とられないように
+  drag = { id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, moved: false, target: e.target.closest('.piece') };
   try { board.setPointerCapture(e.pointerId); } catch (err) { /* なくても よい */ }
 });
 board.addEventListener('pointermove', (e) => {
@@ -1679,8 +1685,10 @@ $$('[data-in]').forEach((b) => {
     const inp = $(b.dataset.in === 'a' ? '#inA' : '#inB');
     inp.value = Math.max(0, Math.min(99, (parseInt(inp.value, 10) || 0) + +b.dataset.d));
     $('#inMsg').textContent = '';
+    state.input[b.dataset.in] = +inp.value;   // 「はじめる」の まえに ほかの ボタンを おしても、もとの 数に もどらない ように
   };
 });
+['a', 'b'].forEach((k) => $(k === 'a' ? '#inA' : '#inB').addEventListener('input', (e) => { if (/^\d{1,2}$/.test(e.target.value)) state.input[k] = +e.target.value; }));
 ['#inA', '#inB'].forEach((s) => $(s).addEventListener('keydown', (e) => { if (e.key === 'Enter') startInput(); }));
 $('#btnStart').onclick = startInput;
 $('#btnDice').onclick = () => {

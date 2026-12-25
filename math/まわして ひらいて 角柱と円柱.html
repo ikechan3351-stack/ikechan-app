@@ -91,6 +91,7 @@
   .note { margin: 0; font-size: 1rem; font-weight: bold; text-align: center; line-height: 1.7; color: #455a64; }
   .fig { display: block; width: 100%; height: auto; max-height: 52vh; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
   .fig:active { cursor: grabbing; }
+  #nSvg { touch-action: manipulation; cursor: default; }   /* 展開図は ドラッグしない */
   .fig text { font-family: inherit; font-weight: 900; pointer-events: none; }
   .info { margin: 0; text-align: center; font-weight: 900; font-size: clamp(1.05rem, 2.8vmin, 1.4rem); line-height: 1.8; background: #f3f4fb; border-radius: 14px; padding: 4px 10px; }
   .ptab { width: 100%; border-collapse: collapse; font-weight: 900; text-align: center; }
@@ -617,7 +618,9 @@ VIEWS.rot = (() => {
    9. 📦 ひらいて 展開図
    ========================================================= */
 VIEWS.net = (() => {
-  let n = 3, side = 3, hgt = 5, t = 0, anim = 0, rolling = 0, auto = false, cands = null, picked = -1;
+  let n = 3, side = 3, hgt = 5, t = 0, anim = 0, rolling = 0, auto = false, cands = null, picked = -1, release = null;
+  // うごいて いる アニメを とめる（「じどうで ひらく」が まって いたら、それも おわらせる）
+  function halt() { cancelAnimationFrame(anim); rolling = 0; if (release) { const ok = release; release = null; auto = false; ok(); } }
   function show(stage) {
     stage.innerHTML = `
       <div class="card">${solidChips(n)}
@@ -641,12 +644,12 @@ VIEWS.net = (() => {
         <p class="verdict" id="nVerdict" hidden></p>
         <div class="btn-row"><button class="act-btn" id="nNewC">🔄 ちがう 展開図</button></div>
       </div>`;
-    stage.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => { n = +b.dataset.n; side = n ? 3 : 4; t = 0; cands = null; picked = -1; sfx.tap(); show(stage); }));
+    stage.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => { halt(); n = +b.dataset.n; side = n ? 3 : 4; t = 0; cands = null; picked = -1; sfx.tap(); show(stage); }));
     stage.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => {
       const c = b.dataset.st; if (c[0] === 's') side = Math.max(1, Math.min(8, side + (c[1] === '+' ? 1 : -1))); else hgt = Math.max(1, Math.min(10, hgt + (c[1] === '+' ? 1 : -1)));
       sfx.tap(); show(stage);
     }));
-    const setT = (v) => { cancelAnimationFrame(anim); rolling = 0; t = Math.max(0, Math.min(1, v)); $('#nT').value = Math.round(t * 100); $('#nTn').value = Math.round(t * 100); draw(); };
+    const setT = (v) => { halt(); t = Math.max(0, Math.min(1, v)); $('#nT').value = Math.round(t * 100); $('#nTn').value = Math.round(t * 100); draw(); };
     $('#nT').addEventListener('input', (ev) => setT(+ev.target.value / 100));
     $('#nTn').addEventListener('change', (ev) => setT((+ev.target.value || 0) / 100));
     $('#nOpen').addEventListener('click', () => animateTo(1));
@@ -657,7 +660,7 @@ VIEWS.net = (() => {
     draw(); drawCands();
   }
   function animateTo(goal, done) {
-    cancelAnimationFrame(anim); rolling = 0;
+    halt();
     const from = t, T = calm() ? 1 : 1400, t0 = performance.now();
     sfx.open();
     const step = (now) => {
@@ -727,14 +730,15 @@ VIEWS.net = (() => {
   }
   function pickCand(i) { picked = i; (cands[i].good ? sfx.correct : sfx.soft)(); drawCands(); }
   async function autoOpen() {
-    if (auto) { auto = false; return; }
+    if (auto) { halt(); auto = false; draw(); return; }
     auto = true; $('#nAuto').textContent = '■ とめる';
-    t = 0; draw(); await wait(500);
-    if (auto) await new Promise((ok) => animateTo(1, ok));
-    if (auto && !n) await new Promise((ok) => { roll(); setTimeout(ok, 2200); });
+    halt(); auto = true; t = 0; draw(); await wait(500);
+    if (auto) await new Promise((ok) => { animateTo(1, ok); release = ok; });
+    if (auto && !n) await new Promise((ok) => { roll(); release = ok; setTimeout(ok, 2200); });
+    release = null;
     auto = false; const b = $('#nAuto'); if (b) b.textContent = '▶ じどうで ひらく';
   }
-  return { show, stop: () => { auto = false; cancelAnimationFrame(anim); } };
+  return { show, stop: () => { halt(); auto = false; } };
 })();
 
 /* =========================================================
@@ -750,7 +754,7 @@ const TRIP = {
   base: { name: '底面の いち', tip: () => `2つの ${TEIMEN}は、${SOKUMEN}を はさんで 反対がわ（上と 下）に つくよ。同じ がわに あると 重なって しまう。` },
 };
 VIEWS.quiz = (() => {
-  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, prevKey = '';
+  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, answeredAt = 0, prevKey = '';
   const KIND_NAME = { name: '立体の 名前', count: '頂点・辺・面の 数', side: '展開図の 長さ', net: '組み立てられる 展開図' };
   function makeQ(slot) {
     for (let i = 0; i < 100; i++) {
@@ -847,7 +851,7 @@ VIEWS.quiz = (() => {
   function drawBox() { const b = $('#qBox'); b.classList.toggle('empty', !input); b.textContent = input ? input + (q.kind === 'side' ? 'cm' : '') : 'こたえを 入れてね'; }
   function key(k) {
     if (!(q.kind === 'count' || q.kind === 'side')) return;
-    if (k === 'ok') { if (answered) next(); else numAns(); return; }
+    if (k === 'ok') { if (answered) { if (Date.now() - answeredAt > 700) next(); } else numAns(); return; }
     if (answered) return;
     if (k === 'del') input = input.slice(0, -1);
     else if (k === 'clr') input = '';
@@ -861,7 +865,7 @@ VIEWS.quiz = (() => {
     return `<div class="trip"><h4>あなたの つまずき：「${TRIP[t].name}」</h4><p>${TRIP[t].tip()}</p></div>`;
   }
   function correct() {
-    answered = true;
+    answered = true; answeredAt = Date.now();
     if (tries === 1) firstOK++;
     sfx.correct(); cheer('せいかい！');
     $('#qFb').innerHTML = `<p class="fb ok">せいかい！ ${answerText()}</p>`;
@@ -873,7 +877,7 @@ VIEWS.quiz = (() => {
     $$('#qNames .chip').forEach((b) => b.classList.toggle('active', +b.dataset.nm === k));
     if (k === q.n) { correct(); return; }
     sfx.soft(); shake($('#qFig'));
-    answered = true;
+    answered = true; answeredAt = Date.now();
     $('#qFb').innerHTML = `<p class="fb ng">ざんねん… こたえは ${SOLIDS[q.n]}（${TEIMEN}が ${BASES[q.n]}）</p>`;
     $('#qNext').hidden = false;
   }
@@ -886,7 +890,7 @@ VIEWS.quiz = (() => {
     sfx.soft();
     let html = `<p class="fb ng">ざんねん… ${WHY[c.why](q.n)}</p>`;
     if (c.why === 'same') html += tripBox('base');
-    answered = true;
+    answered = true; answeredAt = Date.now();
     $('#qFb').innerHTML = html + `<p class="fb ok" style="margin-top:6px">こたえは ${answerText()}</p>`;
     $('#qNext').hidden = false;
   }
@@ -906,7 +910,7 @@ VIEWS.quiz = (() => {
     let html = `<p class="fb ng">${tries >= 2 ? 'ざんねん…' : 'おしい！ もう いちど 考えよう'}</p>`;
     if (t && !q.tripHTML) q.tripHTML = tripBox(t);
     if (q.tripHTML) html += q.tripHTML;
-    if (tries >= 2) { answered = true; html += `<p class="fb ok" style="margin-top:6px">こたえは ${answerText()}</p>`; $('#qNext').hidden = false; }
+    if (tries >= 2) { answered = true; answeredAt = Date.now(); html += `<p class="fb ok" style="margin-top:6px">こたえは ${answerText()}</p>`; $('#qNext').hidden = false; }
     else { input = ''; drawBox(); }
     $('#qFb').innerHTML = html;
   }
@@ -972,14 +976,14 @@ setMode('rot');
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, fingerType = '', downType = '';   // いま動かしている指・ペン
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; fingerType = downType; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downType = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === fingerType) { finger = null; downType = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの 手のひらでは かわらない）
     e.stopImmediatePropagation();
   }, true);
 })();

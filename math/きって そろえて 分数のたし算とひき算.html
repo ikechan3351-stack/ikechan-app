@@ -495,7 +495,7 @@ VIEWS.cut = (() => {
    7. 🧩 そろえて たそう（通分・たし算・ひき算）
    ========================================================= */
 VIEWS.add = (() => {
-  let A = [1, 2], B = [1, 3], op = '+', step = 0, hist = [], auto = false;   // step：0＝そのまま、1＝そろえた、2＝計算した、3＝約分した
+  let A = [1, 2], B = [1, 3], op = '+', step = 0, hist = [], auto = false, run = 0;   // step：0＝そのまま、1＝そろえた、2＝計算した、3＝約分した
   function show(stage) {
     stage.innerHTML = `
       <div class="card">
@@ -521,7 +521,7 @@ VIEWS.add = (() => {
         </div>
       </div>`;
     stage.querySelectorAll('[data-st]').forEach((bt) => bt.addEventListener('click', () => stepPick(bt.dataset.st)));
-    stage.querySelectorAll('[data-op]').forEach((bt) => bt.addEventListener('click', () => { push(); op = bt.dataset.op; step = 0; sfx.tap(); show(stage); }));
+    stage.querySelectorAll('[data-op]').forEach((bt) => bt.addEventListener('click', () => { auto = false; push(); op = bt.dataset.op; step = 0; sfx.tap(); show(stage); }));
     $('#aSame').addEventListener('click', () => { if (step >= 1) return; push(); step = 1; sfx.cut(); draw(); });
     $('#aCalc').addEventListener('click', () => {
       if (step === 0) { say(`先に「切り方を そろえる」で ${BUNBO}を そろえよう`, 'warn'); shake($('#aSvg')); return; }
@@ -530,7 +530,7 @@ VIEWS.add = (() => {
       push(); step = 2; sfx.join(); draw();
     });
     $('#aRed').addEventListener('click', () => { if (step !== 2) return; push(); step = 3; sfx.join(); draw(); });
-    $('#aUndo').addEventListener('click', () => { const h = hist.pop(); if (!h) { say('もどせる ものが ないよ'); return; } ({ A, B, op, step } = h); show(stage); sfx.tap(); });
+    $('#aUndo').addEventListener('click', () => { const h = hist.pop(); if (!h) { say('もどせる ものが ないよ'); return; } auto = false; ({ A, B, op, step } = h); show(stage); sfx.tap(); });
     $('#aReset').addEventListener('click', () => { A = [1, 2]; B = [1, 3]; op = '+'; step = 0; hist = []; auto = false; show(stage); });
     if (TEACHER) $('#aAuto').addEventListener('click', autoPlay);
     draw();
@@ -549,7 +549,7 @@ VIEWS.add = (() => {
     if (F[1] < 2 || F[1] > 10) { say(`${BUNBO}は 2〜10 に して いるよ`, 'warn'); return; }
     if (F[0] < 1) F[0] = 1;
     if (F[0] >= F[1]) F[0] = F[1] - 1;
-    push();
+    auto = false; push();
     if (k === 'a') A = F; else B = F;
     step = 0; sfx.tap(); show($('#stage'));
   }
@@ -614,8 +614,9 @@ VIEWS.add = (() => {
     // ひき算で ひかれる 数の ほうが 小さい ときは、手で おした ときと 同じように とめる
     if (op === '-' && new Fraction(A[0], A[1]).cmp(new Fraction(B[0], B[1])) < 0) { say('ひかれる 数の ほうが 小さいので ひけないよ。左に 大きい 方を えらぼう', 'warn'); return; }
     auto = true; $('#aAuto').textContent = '■ とめる';
+    const my = ++run;
     step = 0; draw();
-    for (const s of [1, 2, 3]) { await wait(1300); if (!auto) break; if (s === 3 && !$('#aRed').hidden) { step = 3; } else if (s < 3) step = s; draw(); }
+    for (const s of [1, 2, 3]) { await wait(1300); if (my !== run) return; if (!auto) break; if (s === 3 && !$('#aRed').hidden) { step = 3; } else if (s < 3) step = s; draw(); }
     auto = false; const bt = $('#aAuto'); if (bt) bt.textContent = '▶ じどうで すすめる';
   }
   return { show, stop: () => { auto = false; } };
@@ -634,7 +635,7 @@ const TRIP = {
   nored: { name: '約分わすれ', tip: () => `答えが ${YAKUBUN}できる ときは、${BUNBO}と ${BUNSHI}を ${KOUYAKU}で わって、いちばん かんたんな ${BUNSUU}に しよう。` },
 };
 VIEWS.quiz = (() => {
-  let qs = [], qi = 0, q = null, inp = ['', ''], target = 0, tries = 0, firstOK = 0, trips = {}, answered = false, prevKey = '';
+  let qs = [], qi = 0, q = null, inp = ['', ''], target = 0, tries = 0, firstOK = 0, trips = {}, answered = false, answeredAt = 0, prevKey = '';
   const KIND_NAME = { red: '約分', cmp: '通分して くらべる', add: 'たし算', sub: 'ひき算', mix: '小数まじり（発展）', time: '時間と 分数' };
   // 分母の ちがう 2つの 真分数（答えが 整数に ならない もの）
   function twoFracs(sub) {
@@ -760,7 +761,7 @@ VIEWS.quiz = (() => {
   }
   function key(k) {
     if (q.kind === 'cmp') return;
-    if (k === 'ok') { if (answered) next(); else numAns(); return; }
+    if (k === 'ok') { if (answered) { if (Date.now() - answeredAt > 700) next(); } else numAns(); return; }
     if (answered) return;
     if (k === 'clr') { inp = ['', '']; target = 0; drawBox(); return; }
     // けす：いまの わくが 空なら、もう 一方の わくに うつって けす
@@ -777,7 +778,7 @@ VIEWS.quiz = (() => {
     return `<div class="trip"><h4>あなたの つまずき：「${TRIP[t].name}」</h4><p>${TRIP[t].tip()}</p></div>`;
   }
   function correct() {
-    answered = true;
+    answered = true; answeredAt = Date.now();
     if (tries === 1) firstOK++;
     sfx.correct(); cheer('せいかい！');
     $('#qFb').innerHTML = `<p class="fb ok">せいかい！ ${answerText()}</p>`;
@@ -788,7 +789,7 @@ VIEWS.quiz = (() => {
     tries++;
     if (c === q.ans) { correct(); return; }
     sfx.soft(); shake($('#qText'));
-    answered = true;
+    answered = true; answeredAt = Date.now();
     $('#qFb').innerHTML = `<p class="fb ng">ざんねん… こたえは ${answerText()}。つぎの もんだいで ためして みよう</p>`;
     $('#qNext').hidden = false;
   }
@@ -819,7 +820,7 @@ VIEWS.quiz = (() => {
     let html = `<p class="fb ng">${tries >= 2 ? 'ざんねん… こたえを たしかめて、つぎの もんだいで ためして みよう' : 'おしい！ もう いちど 考えよう'}</p>`;
     if (t && !q.tripHTML) q.tripHTML = tripBox(t);
     if (q.tripHTML) html += q.tripHTML;
-    if (tries >= 2) { answered = true; html += `<p class="fb ans" style="margin-top:6px">こたえは ${answerText()}</p>`; $('#qNext').hidden = false; }
+    if (tries >= 2) { answered = true; answeredAt = Date.now(); html += `<p class="fb ans" style="margin-top:6px">こたえは ${answerText()}</p>`; $('#qNext').hidden = false; }
     else { inp = ['', '']; target = 0; drawBox(); }
     $('#qFb').innerHTML = html;
   }

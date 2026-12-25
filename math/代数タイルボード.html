@@ -472,7 +472,7 @@ const wrap = (p) => nTerms(p) > 1 ? `(${polyStr(p)})` : polyStr(p);
 // たて × よこ を 式に（どちらも かっこなら (x + 1)(x + 2)、それ以外は × を書く）
 function prodStr(a, b) {
   const A = isEmpty(a) ? '？' : wrap(a), B = isEmpty(b) ? '？' : wrap(b);
-  return nTerms(a) > 1 && nTerms(b) > 1 ? A + B : A + ' × ' + B;
+  return nTerms(a) > 1 && nTerms(b) > 1 ? A + B : A + ' × ' + (B[0] === '−' ? `(${B})` : B);   // 3 × (−2) のように、うしろの 負の数には かっこ
 }
 
 /* 式マット・方程式マット・かけ算マットの 「いまの式」を 文字にする（ワークシート用にも つかう） */
@@ -623,7 +623,7 @@ function buildToolbox() {
   tb.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { palSign = +b.dataset.s; buildToolbox(); });
 }
 $('toolbox').addEventListener('pointerdown', e => {
-  const it = e.target.closest('.tb-item'); if (!it || drawing) return;
+  const it = e.target.closest('.tb-item'); if (!it || drawing || drag) return;   // うごかして いる あいだは、2本目の ゆびで つかまない
   e.preventDefault();
   const p = toStage(e), t = { id: nextId++, kind: it.dataset.kind, rot: +it.dataset.rot, sign: palSign, x: 0, y: 0 };
   const d = dims(t); t.x = p.x - d.w / 2; t.y = p.y - d.h / 2;
@@ -663,7 +663,7 @@ function startDrag(e, t, fresh) {
   }
 }
 $('tiles').addEventListener('pointerdown', e => {
-  const el = e.target.closest('.tile'); if (!el || drawing) return;
+  const el = e.target.closest('.tile'); if (!el || drawing || drag) return;
   e.preventDefault();
   selRotAll = e.pointerType !== 'mouse'; hoverRot = null; selRotId = 0; rotsEl.textContent = '';
   const t = tiles.find(q => q.id === +el.dataset.id); if (!t) return;
@@ -691,7 +691,7 @@ window.addEventListener('pointerup', e => {
   if (over) { tiles = tiles.filter(q => q !== t); render(); update(true); return; }
   dropTile(t);
 });
-window.addEventListener('pointercancel', () => { if (drag) { clearTimeout(drag.long); endLift(); drag = null; render(); } });
+window.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) { clearTimeout(drag.long); endLift(); drag = null; render(); } });
 function endLift() { if (drag) { const el = els.get(drag.t.id); if (el) el.classList.remove('lift'); } }
 function overDelete(e) {
   const b = $('toolbox').getBoundingClientRect();
@@ -992,6 +992,8 @@ function genTask(type) {
     const target = P({ x: a, 1: b });
     if (!a && !b) return genTask(type);
     const e1 = P({ x: a + za, 1: b - zb }), e2 = P({ x: -za, 1: zb });
+    // ゼロペアが 1組も できない式は、はじめから まとまって いる ことに なるので つくりなおす
+    if (isEmpty(e1) || (e1.x <= 0 && e1['1'] >= 0)) return genTask(type);
     const list = tilesFor(e1).concat(tilesFor(e2));
     list.sort(() => Math.random() - 0.5);
     return { type, mat: 'expr', target, text: `(${polyStr(e1)}) + (${polyStr(e2)}) を まとめよう`, key: polyStr(e1) + polyStr(e2), tiles: list, scatter: true };
@@ -1087,7 +1089,7 @@ $('answer').onclick = () => {
 };
 
 /* =========================== ペン =========================== */
-let drawing = false, penColor = '#e53935', cur = null;
+let drawing = false, penColor = '#e53935', cur = null, curId = null;
 const ictx = $('ink').getContext('2d');
 $('drawBtn').onclick = () => {
   drawing = !drawing;
@@ -1107,16 +1109,16 @@ function drawStroke(ctx, s) {
 }
 function redrawInk() { ictx.clearRect(0, 0, W, H); strokes.forEach(s => drawStroke(ictx, s)); }
 $('ink').addEventListener('pointerdown', e => {
-  if (!drawing) return;
+  if (!drawing || cur) return;   // かいて いる あいだは、2本目の ゆび・手のひらでは かかない
   pushHist();
-  const p = toStage(e); cur = { c: penColor, p: [[p.x, p.y]] }; strokes.push(cur);
+  const p = toStage(e); cur = { c: penColor, p: [[p.x, p.y]] }; curId = e.pointerId; strokes.push(cur);
   $('ink').setPointerCapture(e.pointerId);
 });
 $('ink').addEventListener('pointermove', e => {
-  if (!cur) return;
+  if (!cur || e.pointerId !== curId) return;
   const p = toStage(e); cur.p.push([p.x, p.y]); redrawInk();
 });
-$('ink').addEventListener('pointerup', () => { cur = null; });
+for (const ev of ['pointerup', 'pointercancel']) $('ink').addEventListener(ev, e => { if (e.pointerId === curId) cur = null; });
 
 /* =========================== しゃしん =========================== */
 function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }

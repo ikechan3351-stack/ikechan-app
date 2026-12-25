@@ -204,6 +204,10 @@
   .teacher-badge { display: inline-block; background: #fff3e0; border: 2px solid #ffb74d; border-radius: 999px; padding: 0 12px; font-size: 0.85rem; font-weight: bold; }
   .footer-links { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: center; font-size: 0.9rem; margin-top: 4px; }
   .footer-links a { color: var(--accent-dark, #283593); font-weight: bold; }
+  /* 横向きでは、右はしの「ワークシート」のつまみが ボタンに かさならないように あけておく */
+  @media (min-width: 900px) { html body.ws-on.ws-collapsed { padding-right: 58px !important; } }
+  /* 「なかま分け」の 表が カードから はみ出さない はば */
+  @media (min-width: 961px) { .stage:has(.ptbl) { grid-template-columns: minmax(0, 2fr) minmax(352px, 1fr); } }
 </style>
 </head>
 <body>
@@ -1824,6 +1828,7 @@ const VIEW_HALF = {
   build() {
     $('#stage').innerHTML = stageHTML();
     bindSvgPointer((type, e) => { if (type === 'up') { hfTap(snapLat(evGrid(e))); render(); } });
+    $('#svgwrap').style.touchAction = 'manipulation';   // タップだけの 画面なので、絵の 上でも ページを スクロールできる ように
   },
   update() { $('#panel').innerHTML = hfPanel(); $('#svgHint').textContent = hfDone() ? '' : '頂点を おく ところを タップ'; },
   draw() { paintSvg(hfSVG()); },
@@ -1861,6 +1866,7 @@ async function plFoldAll() {
     if (run !== PL.run) return;
     lab.found.push(an.axes[k]);
     await labBack(lab, 500);
+    if (run !== PL.run) return;
     render();
   }
   say(`${lab.sh.label}の ${JIKU}は ${an.axes.length}${R('本', 'ほん')}`, 'good');
@@ -1876,9 +1882,10 @@ async function plRotate() {
 }
 const PL_H = {
   async line(p, d) {
-    const lab = PL.lab, ax = matchAxis(lab.an, p, d); PL.run++;
-    if (ax) { if (!lab.found.includes(ax)) lab.found.push(ax); await labFold(lab, ax, true); say(`ぴったり！ ${JIKU}だね`, 'good'); }
-    else { await labFold(lab, { kind: 'line', p, d }, false); say(`ずれるね。そこは ${JIKU}では ないよ`, 'warn'); }
+    const lab = PL.lab, ax = matchAxis(lab.an, p, d), run = ++PL.run;
+    const stale = () => run !== PL.run || state.mode !== 'poly';   // とちゅうで 図形・モードを かえた
+    if (ax) { if (!lab.found.includes(ax)) lab.found.push(ax); await labFold(lab, ax, true); if (stale()) return; say(`ぴったり！ ${JIKU}だね`, 'good'); }
+    else { await labFold(lab, { kind: 'line', p, d }, false); if (stale()) return; say(`ずれるね。そこは ${JIKU}では ないよ`, 'warn'); }
     render();
   },
   tap() { say(`ボタンで ${R('折', 'お')}ったり ${R('回', 'まわ')}したり できるよ。ドラッグで ${R('自分', 'じぶん')}で ${SEN}を ${R('引', 'ひ')}いて ${R('折', 'お')}る ことも できるよ`); },
@@ -2062,7 +2069,7 @@ function tcPanel() {
 const VIEW_TEACHER = {
   board: 'lab',
   wide: true,
-  enter() { if (!TC.lab.sh) tcLoad(TC.id); tcGo(TC.step, false); },
+  enter() { if (!TC.lab.sh) tcLoad(TC.id); this.build(); /* 先に 画面の 部品を 作る */ tcGo(TC.step, false); },
   build() {
     $('#stage').innerHTML = stageHTML(true);
     bindSvgPointer((type) => { if (type === 'up' && !tweens.length) { const last = tcSteps(curOp()).length - 1; if (TC.step < last) tcGo(TC.step + 1); } });
@@ -2450,11 +2457,12 @@ if (TEACHER) setMode('teacher');   // 先生モードは 画面が できてか�
   let finger = null;   // いま動かしている指
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  let downKind = '', kind = '';   // さいごに ふれた もの・動かしている ものの しゅるい（mouse・pen・touch）
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = downKind; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downKind = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; downKind = kind; return; }   // 前の指は もう はなれている（ペンのときの手のひらでは乗りかえない）
     e.stopImmediatePropagation();
   }, true);
 })();

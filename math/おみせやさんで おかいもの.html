@@ -641,6 +641,12 @@ function payCoinFor(price) {
   return (list.length ? list : [100]).find((d) => d > price) || 0;
 }
 
+// おつりの もんだいに できる ねだんか（つかえる おかねで、おつりを ちょうど 出せるか）
+const changeOK = (price) => {
+  const c = payCoinFor(price);
+  return c > 0 && canPay(Object.fromEntries(coinsOn().map((d) => [d, TRAY_CAP])), c - price);
+};
+
 /* =========================================================
    3. じょうたい（おさいふ・トレーの 枚数は ここだけに もつ）
    ========================================================= */
@@ -797,7 +803,7 @@ function render(opts = {}) {
 // その 商品を いま えらべるか
 function itemOK(it) {
   if (state.mode === 'exact' || state.mode === 'min') return canPay(walletAll(), it.p);
-  if (state.mode === 'change') return payCoinFor(it.p) > 0;
+  if (state.mode === 'change') return changeOK(it.p);
   return true;
 }
 function renderShelf() {
@@ -979,7 +985,7 @@ function renderWallet(opts) {
   $('#walletTitle').textContent = register ? '🏪 レジの おかね' : '👛 おさいふ';
   $('#walletNote').textContent = register ? 'いくらでも つかえるよ' : state.infinite ? 'いくらでも 出せるよ' : '';
   // おつりの もんだいで はらう ときは、はらう おかねだけを 見せる
-  const ds = m === 'change' && state.phase === 'pay' ? [state.payCoin]
+  const ds = m === 'change' && state.phase === 'pay' ? (state.payCoin ? [state.payCoin] : [])
     : [...new Set([...coinsOn(), ...DENOMS.filter((d) => state.wallet[d] > 0)])].sort((a, b) => a - b);
   $('#wallet').innerHTML = ds.map((d) => {
     const n = state.wallet[d] || 0;
@@ -1047,11 +1053,28 @@ async function run(fn) {
   ui.busy = true;
   try { await fn(); } finally { ui.busy = false; renderControls(); }
 }
+// おかねの タップ・ドラッグは、速く つづけて さわっても すてずに じゅんばんに うごかす
+// （あとが つかえて いる ときは、とぶ うごきを はぶく）
+const moves = [];
+function moveCoin(area, d, fromRect) {
+  if (ui.busy && !ui.moving) return;
+  moves.push({ area, d, fromRect });
+  if (ui.moving) return;
+  ui.moving = true;
+  run(async () => {
+    try {
+      while (moves.length) {
+        const m = moves.shift();
+        await (m.area === 'wallet' ? moveToTray : moveToWallet)(m.d, m.fromRect, moves.length > 0);
+      }
+    } finally { moves.length = 0; ui.moving = false; }
+  });
+}
 // おかねを うごかしたら、かぞえた あとや メッセージを けす
 function changed() { ui.countHTML = ''; ui.msg = ''; }
 
 // おさいふ → トレー
-async function moveToTray(d, fromRect) {
+async function moveToTray(d, fromRect, quick) {
   const src = walletCoin(d);
   fromRect = fromRect || (src && rect(src));
   const err = Ops.toTray(d);
@@ -1060,18 +1083,18 @@ async function moveToTray(d, fromRect) {
   sfx.put();
   render({ hide: { d, n: 1 } });
   const to = trayCoins(d).at(-1);
-  if (fromRect && to) await fly([fromRect], [rect(to)], d);
+  if (!quick && fromRect && to) await fly([fromRect], [rect(to)], d);
   render({ pop: { d, n: 1 } });
 }
 // トレー → おさいふ
-async function moveToWallet(d, fromRect) {
+async function moveToWallet(d, fromRect, quick) {
   const err = Ops.toWallet(d);
   if (err) return warn(err);
   changed();
   sfx.back();
   render();
   const to = walletCoin(d);
-  if (fromRect && to) await fly([fromRect], [rect(to)], d);
+  if (!quick && fromRect && to) await fly([fromRect], [rect(to)], d);
   render({ pulse: d });
 }
 // りょうがえ
@@ -1194,7 +1217,7 @@ function pickItem(id) {
   if (m === 'count') return;
   if (m === 'change') {
     if (state.phase !== 'pay') return;
-    if (!payCoinFor(it.p)) return warn('tooHigh');
+    if (!changeOK(it.p)) return warn('tooHigh');
     newChangeQ(it);
     render();
     return;
@@ -1221,7 +1244,7 @@ function pickRandom() {
 
 /* ---- おつりは いくら？：もんだいを つくる（item を わたすと その 商品で） ---- */
 function newChangeQ(item) {
-  const ok = shopItems().filter((it) => payCoinFor(it.p) > 0);
+  const ok = shopItems().filter((it) => changeOK(it.p));
   const list = ok.filter((it) => !state.bought.includes(it.id) && it !== state.target);
   const pool = list.length ? list : ok;
   changed();
@@ -1236,6 +1259,7 @@ function newChangeQ(item) {
   state.showTotal = true;
   ui.input = '';
   if (state.target) say(`${coinName(state.payCoin)}を トレーに おいて「はらう！」を おそう`, 'info');
+  else say('いまの おかねと ねだんでは、おつりの もんだいが つくれないよ。「せってい」を 見てね', 'ng');
 }
 
 /* ---- いくらかな？：トレーに ランダムに おかねを ならべる ---- */
@@ -1462,18 +1486,27 @@ $('#teacherPanel').addEventListener('click', (e) => {
    9. さわったときの しょり（タップ と ドラッグ）
    ========================================================= */
 let drag = null;   // { d, area, x0, y0, ghost, src }
+function dropDrag() {
+  if (!drag) return;
+  if (drag.ghost) drag.ghost.remove();
+  drag.src.classList.remove('ghost-src');
+  drag = null;
+  $('#tray').classList.remove('over');
+}
 document.addEventListener('pointerdown', (e) => {
   const c = e.target.closest('.coin[data-area]');
-  if (!c || ui.busy || e.button > 0) return;
+  if (!c || (ui.busy && !ui.moving) || e.button > 0) return;
+  if (drag && !(e.isPrimary && e.pointerType === drag.type)) return;   // 2本目の 指・手のひらでは つかまない
+  dropDrag();
   e.preventDefault();
-  drag = { d: Number(c.dataset.d), area: c.dataset.area, x0: e.clientX, y0: e.clientY, ghost: null, src: c, id: e.pointerId };
+  drag = { d: Number(c.dataset.d), area: c.dataset.area, x0: e.clientX, y0: e.clientY, ghost: null, src: c, r: rect(c), id: e.pointerId, type: e.pointerType };
 });
 document.addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.id) return;
   if (!drag.ghost) {
     if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 10) return;
     if (drag.area === 'wallet' && drag.src.closest('.slot.empty')) return;   // おさいふに ない おかねは うごかせない
-    const r = rect(drag.src);
+    const r = drag.r;
     const g = document.createElement('div');
     g.className = 'drag-ghost';
     g.innerHTML = coinSVG(drag.d);
@@ -1492,23 +1525,15 @@ document.addEventListener('pointerup', (e) => {
   drag = null;
   $('#tray').classList.remove('over');
   if (!g) {   // うごかさずに はなした ＝ タップ
-    if (d.area === 'wallet') run(() => moveToTray(d.d));
-    else run(() => moveToWallet(d.d, rect(d.src)));
+    moveCoin(d.area, d.d, d.r);
     return;
   }
   const from = rect(g);
   g.remove();
   d.src.classList.remove('ghost-src');
-  if (d.area === 'wallet' && overTray(e)) run(() => moveToTray(d.d, from));
-  else if (d.area === 'tray' && !overTray(e)) run(() => moveToWallet(d.d, from));
+  if ((d.area === 'wallet') === overTray(e)) moveCoin(d.area, d.d, from);
 });
-document.addEventListener('pointercancel', () => {
-  if (!drag) return;
-  if (drag.ghost) drag.ghost.remove();
-  drag.src.classList.remove('ghost-src');
-  drag = null;
-  $('#tray').classList.remove('over');
-});
+document.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) dropDrag(); });
 function overTray(e) {
   const r = rect($('#trayBox'));
   return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
@@ -1518,8 +1543,7 @@ document.addEventListener('click', (e) => {
   const c = e.target.closest('.coin[data-area]');
   if (!c || e.detail !== 0) return;
   const d = Number(c.dataset.d);
-  if (c.dataset.area === 'wallet') run(() => moveToTray(d));
-  else run(() => moveToWallet(d, rect(c)));
+  moveCoin(c.dataset.area, d, rect(c));
 });
 
 $('#items').addEventListener('click', (e) => {

@@ -679,7 +679,9 @@
           const tr = scaleE(W.E[wk[0]], wk[1]);
           bad.push(ng(nm(wk[0]) + ' を ' + wk[1] + ' 倍する', wk[1] + ' 倍すると ' + eqInline(tr) + '。' + vH(v) + ' の係数は ' + mr(co(tr, v).toString()) + ' と ' + mr(co(W.E[1 - wk[0]], v).toString()) + ' で、そろわない。'));
         }
-        bad.push(ng(nm(0) + ' を ' + mr(co(e1, v).abs().toString()) + ' でわる', 'わると分数が出てくる。係数をそろえるときは、最小公倍数に<b>なるように何倍かする</b>。'));
+        // わりきれてしまう式（係数が 1 のときなど）では、このカードは出さない
+        const dv = [0, 1].find(i => !isIntE(scaleE(W.E[i], F(1).div(co(W.E[i], v).abs()))));
+        if (dv !== undefined) bad.push(ng(nm(dv) + ' を ' + mr(co(W.E[dv], v).abs().toString()) + ' でわる', 'わると分数が出てくる。係数をそろえるときは、最小公倍数に<b>なるように何倍かする</b>。'));
       }
     } else if (P === 'toForm') {
       const v = W.v;
@@ -722,7 +724,7 @@
           if (X.k.equals(1)) { W.uval = X.m; W.phase = 'back'; } else W.phase = 'div';
         } });
       bad.push(ng('移項する', 'かっこの中の項は、かっこの前の数とかけ算でつながっている。先に<b>かっこをはずそう</b>。'));
-      bad.push(ng('両辺を ' + mr(X.b.abs().toString()) + ' でわる', 'ほかの項がわりきれなくなる。先にかっこをはずそう。'));
+      if (!X.b.abs().equals(1)) bad.push(ng('両辺を ' + mr(X.b.abs().toString()) + ' でわる', 'ほかの項がわりきれなくなる。先にかっこをはずそう。'));
     } else if (P === 'div') {
       const u = W.u, k = co(W.single, u), m = W.single.c;
       good.push({ ok: true, key: 'div', label: '両辺を ' + mr(k.toString()) + ' でわる', why: '両辺を ' + mr(k.toString()) + ' でわる',
@@ -871,25 +873,27 @@
     if (W.phase === 'planV') {
       const o = oth(c.v), better = costOf(W.base, o) < costOf(W.base, c.v);
       setMsg('<span class="mark-ok">○</span> ' + planText(W.base, c.v) + '。' + (better ? '<br>💡 でも、' + vH(o) + ' を消すほうが楽かも：' + planText(W.base, o) + '。（このままでも解ける。えらび直すなら ↶）' : ''), better ? 'warn' : 'ok');
-      sndOK(); await sleep(st.auto ? 900 : 400); commit(c); return;
+      sndOK(); await sleep(st.auto ? 900 : 400); if (st.W !== W) return; commit(c); return;
     }
     if (W.phase === 'planM') {
       const fi = formIdx(W.base, W.v);
       const warn = c.m === 'elim' && fi >= 0 ? '<br>💡 ' + '①②'[fi] + ' がもう ' + W.v + '＝… の形だから、代入法のほうが楽かも。（加減法でも解ける）'
         : c.m === 'subst' && costElim(W.base, W.v) === 0 && fi < 0 ? '<br>💡 係数の絶対値がそろっているから、加減法ならすぐに消せるよ。（代入法でも解ける）' : '';
       setMsg('<span class="mark-ok">○</span> ' + c.why + warn, warn ? 'warn' : 'ok');
-      sndOK(); await sleep(st.auto ? 900 : 400); commit(c); return;
+      sndOK(); await sleep(st.auto ? 900 : 400); if (st.W !== W) return; commit(c); return;
     }
+    // 待っているあいだに べつの問題へ うつっていたら（st.W がかわっていたら）、そこで やめる
     sndMove();
     setMsg('<span class="mark-ok">○</span> ' + c.why, 'ok');
     // たす・ひく：筆算の形で、消える文字の列を光らせてから 0 にする
     if (c.anim) {
       st.work = { e1: W.E[0], e2: W.E[1], s: c.anim, v: W.v, u: W.u, n1: W.names[0], n2: W.names[1], stage: 0 };
       renderWork(); $('workCard').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      await sleep(600); st.work.stage = 1; renderWork();
-      await sleep(900); st.work.stage = 2; renderWork();
+      await sleep(600); if (st.W !== W) return; st.work.stage = 1; renderWork();
+      await sleep(900); if (st.W !== W) return; st.work.stage = 2; renderWork();
       await sleep(900);
     } else await sleep(st.auto ? 800 : 500);
+    if (st.W !== W) return;
     st.busy = false;
     if (c.quiz && $('optQuiz').checked) { showQuiz(c); return; }
     commit(c);

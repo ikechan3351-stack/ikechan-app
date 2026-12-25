@@ -613,7 +613,7 @@ function setMode(m) {
    8. 🧱 じゆうに うごかす
    ========================================================= */
 VIEWS.free = (() => {
-  let table, n = 2345, hist = [], log = [], autoplay = false;
+  let table, n = 2345, hist = [], log = [], autoplay = false, run = 0;
   const START = 2345;
   function show(stage) {
     stage.innerHTML = `
@@ -689,8 +689,9 @@ VIEWS.free = (() => {
     $('#fCap').innerHTML = `<span class="${opClass(k)}">${opHTML(k)}${k > 0 ? 'すると' : 'に すると'}… 数字が ${k > 0 ? `${R('左', 'ひだり')}（上の ${KURAI}）` : `${R('右', 'みぎ')}（下の ${KURAI}）`}へ ${Math.abs(k)}つ うつる</span>`;
     pushHist(n);
     const tb = table;
-    n = await tb.slide(k);
-    if (mode !== 'free' || tb !== table) return false;   // とちゅうで ほかの モードに かわった
+    const r = await tb.slide(k);
+    if (mode !== 'free' || tb !== table) { hist.pop(); return false; }   // とちゅうで ほかの モードに かわった
+    n = r;
     lastOp = { from: fmt(from), op: OPS[k], to: fmt(n), move: movePlain(k) };
     log.unshift({ from, k, to: n }); if (log.length > 6) log.pop();
     info(from, k); drawLog();
@@ -713,8 +714,9 @@ VIEWS.free = (() => {
   async function autoPlay() {
     if (autoplay) { autoplay = false; return; }
     autoplay = true; $('#tAuto').textContent = '■ とめる';
+    const my = ++run;   // とめて すぐ おした とき、前の じどうが いっしょに 走らない ように
     for (const k of [1, -1]) {
-      while (autoplay && !cannot(n, k) && n) { await doOp(k); await wait(1300); }
+      while (autoplay && !cannot(n, k) && n) { await doOp(k); await wait(1300); if (my !== run) return; }
     }
     autoplay = false; const b = $('#tAuto'); if (b) b.textContent = '▶ じどうで 見せる';
   }
@@ -736,7 +738,7 @@ const TRIP = {
   count: { name: 'うごかす けたが ちがう', tip: () => `10${BAI}・${FR(1, 10)}は 1けた、100${BAI}・${FR(1, 100)}は 2けた、1000${BAI}・${FR(1, 1000)}は 3けた うごくよ。100${BAI}は「10${BAI}の 10${BAI}」だね。` },
 };
 VIEWS.quiz = (() => {
-  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, table, prevKey = '', checking = false;
+  let qs = [], qi = 0, q = null, input = '', tries = 0, firstOK = 0, trips = {}, answered = false, answeredAt = 0, table, prevKey = '', checking = false;
   // もんだいを つくる。答えも 表（千の位〜1/1000の位）に おさまり、小数が かならず 出てくる ように する
   function makeQ(k) {
     for (let t = 0; t < 200; t++) {
@@ -825,7 +827,7 @@ VIEWS.quiz = (() => {
   }
   function key(k) {
     if (answered && k !== 'ok') return;
-    if (k === 'ok') { if (answered) next(); else judge(); return; }
+    if (k === 'ok') { if (answered) { if (Date.now() - answeredAt > 700) next(); } else judge(); return; }
     if (k === 'del') input = input.slice(0, -1);
     else if (k === 'clr') input = '';
     else if (k === '.') { if (!input.includes('.')) input = (input || '0') + '.'; }
@@ -846,7 +848,7 @@ VIEWS.quiz = (() => {
     const right = nToScaled(q.to);
     tries++;
     if (v === right) {
-      answered = true;
+      answered = true; answeredAt = Date.now();
       if (tries === 1) firstOK++;
       sfx.correct(); cheer('せいかい！');
       let extra = '';
@@ -867,7 +869,7 @@ VIEWS.quiz = (() => {
       if (!qs[qi].similar && !qs[qi].added) { qs[qi].added = true; qs.splice(qi + 1, 0, { k: q.k, similar: true }); }
     }
     if (tries >= 2) {
-      answered = true;
+      answered = true; answeredAt = Date.now();
       html += `<p class="fb ok" style="margin-top:6px">こたえは ${fmt(q.to)}。${R('表', 'ひょう')}で うごきを 見て みよう</p>`;
       $('#qNext').hidden = false;
       $('#qFb').innerHTML = html;

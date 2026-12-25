@@ -201,7 +201,7 @@
         <li><span class="no">1</span><span>ひだりの皿には、もう お金が のっているよ</span></li>
         <li><span class="no">2</span><span><b>みぎのおさいふ</b>から お金をのせて、つりあわせよう</span></li>
         <li><span class="no">3</span><span>つかえない お金は <b>うすく</b>なって おせないよ</span></li>
-        <li><span class="no">4</span><span>ぜんぶで <b>10問</b>。「どちらが多い？」の もんだいでは、3回まちがえると 答えが出るよ</span></li>
+        <li><span class="no">4</span><span>ぜんぶで <b>10問</b>。「どちらが多い？」の もんだいでは、2回まちがえると 答えが出るよ</span></li>
       </ul>
       <div class="ht-note">「どちらが多い？」の問題も出るよ。<br>
         <b>まい数が多いほうが 金額も多い</b>とは かぎらないから 気をつけて!</div>
@@ -367,15 +367,23 @@
       const items = [];
       VALUES.forEach(v => { for (let i = 0; i < st[side][v]; i++) items.push(BY_V[v]); });
       let bx = cx0 - GEO.panHalf, baseY = GEO.panTop, rowH = 0, out = '';
-      items.forEach(m => {
-        const w = itemW(m), h = itemH(m);
-        if (bx + w > cx0 + GEO.panHalf) { baseY -= (rowH + 2); bx = cx0 - GEO.panHalf; rowH = 0; }
-        const cx = bx + w / 2, cy = baseY - h / 2;
-        out += `<g class="pitem" data-side="${side}" data-v="${m.v}">${moneySVG(m, cx, cy)}</g>`;
-        bx += w + 2;
-        rowH = Math.max(rowH, h);
-      });
-      return out;
+      const layout = (half) => {
+        bx = cx0 - half; baseY = GEO.panTop; rowH = 0; out = '';
+        items.forEach(m => {
+          const w = itemW(m), h = itemH(m);
+          if (bx + w > cx0 + half) { baseY -= (rowH + 2); bx = cx0 - half; rowH = 0; }
+          const cx = bx + w / 2, cy = baseY - h / 2;
+          out += `<g class="pitem" data-side="${side}" data-v="${m.v}">${moneySVG(m, cx, cy)}</g>`;
+          bx += w + 2;
+          rowH = Math.max(rowH, h);
+        });
+        return GEO.panTop - baseY + rowH;   // つみ上がった高さ
+      };
+      // たくさんのせて 上が切れるときは、皿の上で 少しずつ小さくして おさめる（かたむいて上がる分も あけておく）
+      let k = 1;
+      while (layout(GEO.panHalf / k) * k > GEO.panTop - 54 && k > 0.3) k -= 0.05;
+      return k === 1 ? out
+        : `<g transform="translate(${cx0} ${GEO.panTop}) scale(${k.toFixed(2)}) translate(${-cx0} ${-GEO.panTop})">${out}</g>`;
     }
 
     function hangGroup(side) {
@@ -398,7 +406,7 @@
           ${hangGroup('L')}
           ${hangGroup('R')}
         </g>`;
-      svg.addEventListener('pointerdown', (ev) => {
+      svg.addEventListener('click', (ev) => {
         const g = ev.target.closest('.pitem');
         if (!g) return;
         const side = g.dataset.side;
@@ -594,7 +602,7 @@
     Q.list = []; for (let i = 0; i < ROUND; i++) Q.list.push(makeQ(lv));
     clearTimeout(Q.nextT);   // 前の「次の問題へ」の待ちを取り消す（とちゅうで はじめから・レベル切りかえ）
     Q.i = 0; Q.miss = 0; Q.wrong = [];
-    Q.t0 = performance.now();
+    Q.t0 = performance.now(); $('qTime').textContent = '0:00';
     clearInterval(Q.timer);
     Q.timer = setInterval(() => {
       const s = Math.floor((performance.now() - Q.t0) / 1000);
@@ -659,7 +667,7 @@
       Q.miss++; Q.qMiss++; $('qMiss').textContent = Q.miss;
       $('qMark').textContent = '❌ まい数ではなく、金額でくらべてね';
       $('qMark').className = 'mark ng';
-      if (Q.qMiss >= 3) {
+      if (Q.qMiss >= 2) {   // 3つから えらぶので、2回まちがえたら 答えを見せる
         Q.lock = true;
         bal2.setMasked(false);
         Q.wrong.push(`どちらが多い？ → ひだり ${yen(L)} ／ みぎ ${yen(R)}`);
@@ -725,6 +733,8 @@
     };
   });
   startQuiz();
+  // はじめて「はじめる」をおした時に 時計を 0 からにする（つかい方を 見直した時は そのまま）
+  document.querySelector('#t2 .ht-go').addEventListener('click', startQuiz, { once: true });
 
 })();
 </script>

@@ -1089,11 +1089,14 @@
       const best = bestMethod(W.orig), easy = easyOK(W.orig, c.m);
       W.chosen = c.m;
       setMsg('<span class="mark-ok">○</span> ' + MNAME[c.m] + 'で解ける！' + (easy ? whyEasy(W.orig, c.m) : '<br>💡 でも、<b>' + MNAME[best] + '</b>なら、もっと楽に解けるよ：' + whyEasy(W.orig, best) + '（このままでも解ける。えらび直すなら ↶）'), easy ? 'ok' : 'warn');
-      sndOK(); await sleep(st.auto ? 900 : 400); commit(c); return;
+      sndOK(); await sleep(st.auto ? 900 : 400);
+      if (st.W !== W) return;   // 待っているあいだに、べつの問題にかわった
+      commit(c); return;
     }
     sndMove();
     setMsg('<span class="mark-ok">○</span> ' + c.why, 'ok');
     await sleep(st.auto ? 800 : 450);
+    if (st.W !== W) return;   // 待っているあいだに、べつの問題にかわった
     st.busy = false;
     if (c.quiz && $('optQuiz').checked) { showQuiz(c); return; }
     commit(c);
@@ -1442,19 +1445,19 @@
     if (st.busy) return false;
     const W = st.W, P = W.phase;
     if (P === 'p5') {
-      fillCheck(W.orig, st.p5.ans.map(v => Qn(v))); await sleep(900);
-      doCheck(W.orig, st.p5.ans.map(v => Qn(v)), 'p5'); await sleep(1200);
+      fillCheck(W.orig, st.p5.ans.map(v => Qn(v))); await sleep(900); if (st.W !== W) return false;
+      doCheck(W.orig, st.p5.ans.map(v => Qn(v)), 'p5'); await sleep(1200); if (st.W !== W) return false;
       const rs = rootsOf(W.orig), isRoot = (a) => rs.some(r => qEq(r, Qn(a)));
       const truth = st.p5.ans.some(a => !isRoot(a)) ? 'notRoot' : st.p5.ans.length < rs.length ? 'missing' : 'ok';
       const b = document.querySelector('#verdictBox [data-v="' + truth + '"]'); if (b) b.click();
       return false;
     }
-    if (st.quiz) { const ch = st.quiz.choices.find(c => c.ok); await sleep(900); ch.btn.click(); await sleep(1300); return true; }
-    if (P === 'check') { await sleep(600); fillCheck(W.orig, W.roots); W.roots.forEach((q, i) => { const c = $('calc' + i); if (c) c.hidden = false; }); await sleep(900); doCheck(W.orig, W.roots, 'solve'); return false; }
+    if (st.quiz) { const ch = st.quiz.choices.find(c => c.ok); await sleep(900); if (st.W !== W) return false; ch.btn.click(); await sleep(1300); return true; }
+    if (P === 'check') { await sleep(600); if (st.W !== W) return false; fillCheck(W.orig, W.roots); W.roots.forEach((q, i) => { const c = $('calc' + i); if (c) c.hidden = false; }); await sleep(900); if (st.W !== W) return false; doCheck(W.orig, W.roots, 'solve'); return false; }
     if (/clear/.test(P)) return false;
     // 因数分解の「かけて0」：数直線の x を、解のところまで動かして見せる
     if (P === 'fZero' && W.nl) {
-      for (const r of W.fr) { if (!st.auto) return false; nlSet(r); await sleep(1000); }
+      for (const r of W.fr) { if (!st.auto) return false; nlSet(r); await sleep(1000); if (st.W !== W) return false; }
     }
     const c = bestCard();
     choose(c, c.btn);
@@ -1465,12 +1468,13 @@
   async function runAuto() {
     if (st.auto) return;
     st.auto = true;
-    while (st.auto && !/clear/.test(st.W.phase)) {
+    const W = st.W;
+    while (st.auto && st.W === W && !/clear/.test(W.phase)) {
       const more = await autoStep();
       if (!more) break;
       while (st.busy) await sleep(100);
     }
-    st.auto = false;
+    if (st.W === W) st.auto = false;
   }
   function stopAuto() { st.auto = false; }
   function updateTeacher() {
@@ -1482,7 +1486,7 @@
     if (!TEACHER) return;
     $('teacherBadge').hidden = false; $('teacherCard').hidden = false;
     $('tAuto').addEventListener('click', runAuto);
-    $('tStep').addEventListener('click', async () => { if (!st.auto) { st.auto = true; await autoStep(); st.auto = false; } });
+    $('tStep').addEventListener('click', async () => { if (!st.auto) { st.auto = true; const W = st.W; await autoStep(); if (st.W === W) st.auto = false; } });
     $('tStop').addEventListener('click', stopAuto);
     $('tClear').addEventListener('click', () => {
       if (!confirm('この端末のきろく（できた問題の数・つまずきの回数）を消しますか？')) return;
@@ -1557,14 +1561,14 @@
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '', downKind = '';   // いま動かしている指と、その種類（ペン・指・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = downKind; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downKind = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; downKind = kind; return; }   // 前の指は もう はなれている（ペンのときの手のひらでは乗りかえない）
     e.stopImmediatePropagation();
   }, true);
 })();

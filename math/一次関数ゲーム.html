@@ -16,9 +16,10 @@
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     min-height: 100vh; padding: 16px; gap: 12px;
   }
+  .back-link { color: #e0e0ff; font-size: 15px; font-weight: bold; text-decoration: none; border: 2px solid #6c63ff; border-radius: 8px; min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; }
   h1 { color: #e0e0ff; font-size: 22px; letter-spacing: 2px; }
   .layout { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
-  #stage { background: #f0f6ff; border: 3px solid var(--accent); border-radius: 10px; display: block; }
+  #stage { background: #f0f6ff; border: 3px solid var(--accent); border-radius: 10px; display: block; max-width: 100%; height: auto; }
   .panel {
     background: #16213e; border: 2px solid var(--accent); border-radius: 14px;
     padding: 18px; width: 240px; color: #e0e0ff; display: flex; flex-direction: column; gap: 10px;
@@ -66,11 +67,11 @@
     border-radius: 8px; background: #0f3460; color: #aaa; cursor: pointer;
   }
   .mode-btn.active { background: var(--accent); color: #fff; }
-  .menu-link { font-size: 12px; color: #889; text-align: center; cursor: pointer; text-decoration: underline; }
+  .menu-link { padding: 12px 0; font-size: 14px; color: #b8b8e0; text-align: center; cursor: pointer; text-decoration: underline; }
 
   /* オーバーレイ共通 */
-  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.82); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
-  .overlay-box { background: #16213e; border: 3px solid #6c63ff; border-radius: 18px; padding: 30px 32px; text-align: center; color: #e0e0ff; max-width: 420px; width: 100%; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.82); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px; overflow-y: auto; }
+  .overlay-box { background: #16213e; border: 3px solid #6c63ff; border-radius: 18px; margin: auto; padding: 30px 32px; text-align: center; color: #e0e0ff; max-width: 420px; width: 100%; }
   .overlay-box h2 { font-size: 30px; margin-bottom: 6px; color: #fff; }
   .overlay-box .subtitle { font-size: 14px; color: #b8b8e0; margin-bottom: 22px; line-height: 1.6; }
 
@@ -120,7 +121,8 @@
 </head>
 <body class="lv1">
 
-<div style="display:flex; align-items:center; gap:12px;">
+<div style="display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:12px;">
+  <a class="back-link" href="../index.html">← もどる</a>
   <h1>🎯 一次関数ゲーム</h1>
   <button id="soundToggle" onclick="toggleSound()" title="音の ON / OFF"
     style="background:#16213e; border:2px solid #6c63ff; color:#fff; font-size:18px; width:40px; height:40px; border-radius:8px; cursor:pointer;">🔊</button>
@@ -218,6 +220,7 @@
     </div>
 
     <button class="start-btn" onclick="startGame()">▶ スタート</button>
+    <a class="back-link" href="../index.html" style="margin-top:14px;">← もどる</a>
   </div>
 </div>
 
@@ -236,7 +239,8 @@ function toSX(x){ return cx + x * SCALE; }
 function toSY(y){ return cy - y * SCALE; }
 
 const TOTAL = 10;
-const HIT_DIST = 0.45;
+// 命中の判定：円盤の点 (x, y) が、直線 y = ax + b の上にあるか（1/3 を 0.33 と打ったくらいの差は みとめる）
+function onLine(a, b, t){ return Math.abs(a*t.x + b - t.y) < 0.05; }
 const ACCENTS = { 1:'#6c63ff', 2:'#ff7a3d', 3:'#2ecc71' };
 
 // 問題データ
@@ -258,7 +262,7 @@ let PROBLEM_TIME = 10;
 let state = 'menu';
 let problemIndex = 0, score = 0;
 let problemTimer = 10;
-let lastTime = null, rafId = null;
+let lastTime = null, rafId = null, nextId = null;
 let inputMode = 'choice';
 
 // 問題ごと
@@ -308,6 +312,7 @@ function pickTime(t){
 }
 function showMenu(){
   state = 'menu';
+  clearTimeout(nextId);   // 次の問題へ進む予約を とり消す
   if(rafId) cancelAnimationFrame(rafId);
   stopBGM();
   resultEl.style.display = 'none';
@@ -318,8 +323,15 @@ function showMenu(){
 // ===== 便利関数 =====
 function makeInt(v){ return {val:v, label:String(v)}; }
 function makeFrac(f){ return {val:f.num/f.den, label:`${f.num}/${f.den}`, den:f.den, num:f.num}; }
+// 全角の数字や、いろいろなマイナスを、半角にそろえる
+function normNum(str){
+  return (str||'').replace(/[０-９．／＋]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/[−－ー―‐–]/g,'-').replace(/\s/g,'');
+}
+// 整数だけを受けつける（とちゅうの「-」などは null）
+function parseIntStrict(str){ str=normNum(str); return /^[+-]?\d+$/.test(str) ? parseInt(str,10) : null; }
 function parseFrac(str){
-  str=(str||'').trim(); if(!str) return null;
+  str=normNum(str); if(!str) return null;
+  if(!/^[+-]?\d*\.?\d+(\/[+-]?\d+)?$/.test(str)) return null;
   if(str.includes('/')){ const p=str.split('/'); const n=parseFloat(p[0]),d=parseFloat(p[1]); return (!isNaN(n)&&!isNaN(d)&&d!==0)?n/d:null; }
   const v=parseFloat(str); return isNaN(v)?null:v;
 }
@@ -341,12 +353,12 @@ function updateFormula(){
   } else if(level===2){
     formulaBox.textContent = eqStr(fixedSlope.label, selIntercept);
   } else {
-    const a = selA===null ? '?' : selA;
-    let bt = selB===null ? '+ ?' : (selB>=0 ? '+ '+selB : '− '+Math.abs(selB));
-    formulaBox.textContent = `y = ${a}x ${bt}`;
+    formulaBox.textContent = selA===0 ? 'y = '+(selB===null ? '?' : selB) : eqStr(selA===null ? '?' : selA, selB);
   }
 }
 function eqStr(aLabel, b){
+  aLabel = String(aLabel).replace('-', '−');
+  if(aLabel==='1') aLabel=''; else if(aLabel==='−1') aLabel='−';   // 1x、-1x とは書かない
   if(b === null || b === undefined) return `y = ${aLabel}x + ?`;
   if(b === 0) return `y = ${aLabel}x`;
   return `y = ${aLabel}x ${b>0?'+':'−'} ${Math.abs(b)}`;
@@ -502,11 +514,11 @@ function pickB(v, btn){ if(shotFired) return; selB=v; bChoices.querySelectorAll(
 inSingle.addEventListener('input', () => {
   if(shotFired) return;
   if(level===1){ const v=parseFrac(inSingle.value); selSlope = v!==null ? {val:v, label:inSingle.value.trim()} : null; }
-  else { const v=parseInt(inSingle.value); selIntercept = isNaN(v)?null:v; }
+  else selIntercept = parseIntStrict(inSingle.value);
   updateFormula(); updateShootBtn();
 });
-inA.addEventListener('input', ()=>{ if(shotFired) return; const v=parseInt(inA.value); selA=isNaN(v)?null:v; updateFormula(); updateShootBtn(); });
-inB.addEventListener('input', ()=>{ if(shotFired) return; const v=parseInt(inB.value); selB=isNaN(v)?null:v; updateFormula(); updateShootBtn(); });
+inA.addEventListener('input', ()=>{ if(shotFired) return; selA=parseIntStrict(inA.value); updateFormula(); updateShootBtn(); });
+inB.addEventListener('input', ()=>{ if(shotFired) return; selB=parseIntStrict(inB.value); updateFormula(); updateShootBtn(); });
 
 // ===== 描画 =====
 function drawGrid(){
@@ -653,22 +665,20 @@ function updateBeam(){
   if(!beam) return;
   if(level===3){
     beam.cx += beam.speed;
-    const cyNow = beam.a*beam.cx + beam.b;
-    targets.forEach(t=>{ if(!t.hit && Math.hypot(beam.cx-t.x, cyNow-t.y)<HIT_DIST) t.hit=true; });
+    targets.forEach(t=>{ if(!t.hit && beam.cx>=t.x && onLine(beam.a, beam.b, t)) t.hit=true; });
     if(beam.cx > 9){ beam=null; finalizeLv3(); }
     return;
   }
   // Lv1,2
   beam.cx += beam.dir*beam.speed;
   beam.cy = beam.a*beam.cx + beam.b;
-  const dist = Math.hypot(beam.cx-target.x, beam.cy-target.y);
-  if(dist < HIT_DIST){
+  if((beam.cx-target.x)*beam.dir >= 0 && onLine(beam.a, beam.b, target)){
     target.hit=true; score+=10; scoreEl.textContent=score;
     playHit();
     messageEl.textContent='🎉 命中！ +10点'; messageEl.style.color='#2ecc71';
     beam=null; drawScene(); scheduleNext(1000); return;
   }
-  if(Math.abs(beam.cx)>11 || Math.abs(beam.cy)>11){
+  if(Math.abs(beam.cx)>11 || Math.abs(beam.cy)>11 && !onLine(beam.a, beam.b, target)){
     const ans = (level===1) ? ('a='+correctSlope.label) : ('b='+correctIntercept);
     playMiss();
     messageEl.textContent='😢 ハズレ… 正解は '+ans; messageEl.style.color='#ff6b6b';
@@ -689,9 +699,11 @@ function finalizeLv3(){
 function scheduleNext(delay){
   if(resolving) return;
   resolving = true;
-  setTimeout(advance, delay);
+  clearTimeout(nextId);
+  nextId = setTimeout(advance, delay);
 }
 function advance(){
+  if(state!=='playing') return;
   problemIndex++;
   if(problemIndex >= TOTAL){ endGame(); return; }
   newProblem(); drawScene();
@@ -701,7 +713,7 @@ function advance(){
 function gameLoop(ts){
   if(state!=='playing') return;
   if(!lastTime) lastTime=ts;
-  const dt=(ts-lastTime)/1000; lastTime=ts;
+  const dt=Math.min((ts-lastTime)/1000, 0.25); lastTime=ts;   // ほかの画面を見ているあいだは、時間を進めない
 
   if(!shotFired && !resolving){
     problemTimer -= dt;
@@ -725,6 +737,8 @@ function gameLoop(ts){
 
 // ===== 開始・終了 =====
 function startGame(){
+  clearTimeout(nextId);
+  if(rafId) cancelAnimationFrame(rafId);
   level = selLevel;
   PROBLEM_TIME = selTime;
   document.body.className = 'lv'+level;
@@ -771,6 +785,7 @@ const BGM_NOTES = [523,0,659,0,784,659,523,0, 587,0,494,0,392,0,440,0,
 function initAudio(){
   if(audioCtx) return;
   const AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC) return;   // 音が使えない環境でも遊べるように
   audioCtx = new AC();
   masterGain = audioCtx.createGain();
   masterGain.gain.value = soundOn ? 1 : 0;

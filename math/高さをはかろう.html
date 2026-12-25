@@ -770,15 +770,17 @@
     return { type, text, choices: shuffle(ch), expl };
   }
   const mS = (v) => fmt(v) + ' m';
+  // 小数第2位までで ぴったり書ける数か（四捨五入した数を問題に出すと、計算が答えと合わなくなる）
+  const exact2 = (v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
   function genQ1(focus) {
     // 棒 a m の影 s m、木の影 t m → 木の高さ x ＝ a·t／s
-    const [a, s] = pick([[1, 1.25], [1, 0.8], [1.5, 2], [1, 1.5], [2, 2.5], [1, 0.5]]), x = pick([4, 5, 6, 7.5, 8]), t = rnd(x * s / a, 100);
+    const [a, s] = pick([[1, 1.25], [1, 0.8], [1.5, 2], [1, 1.5], [2, 2.5], [1, 0.5]]), x = pick([4, 5, 6, 7.5, 8].filter(v => exact2(v * s / a))), t = rnd(x * s / a, 100);
     return mkQ('shadow', `同じ時刻に、高さ ${a}m の棒の影が ${s}m、木の影が ${t}m だった。木の高さは？`,
       [[mS(x), true], [mS(rnd(a * s / t * 1, 100) || 0.01), 'ratioOrder'], [mS(rnd(t * s / a, 100)), 'ratioOrder'], [mS(rnd(t - (s - a), 100)), 'diffThink'], [mS(x + 1), 'calc'], [mS(x + 2), 'calc']],
       `${a}：${s} ＝ x：${t} → x ＝ ${a} × ${t} ÷ ${s} ＝ <b>${fmt(x)}m</b>。`);
   }
   function genQ2(focus) {
-    const BC = pick([3, 4, 5, 6]), AB = BC * pick([2, 3]), w = pick([12, 15, 18, 20, 24]), CD = rnd(w * BC / AB, 100);
+    const BC = pick([3, 4, 5, 6]), AB = BC * pick([2, 3]), w = pick([12, 15, 18, 20, 24].filter(v => exact2(v * BC / AB))), CD = rnd(w * BC / AB, 100);
     return mkQ('river', `川の幅をはかるために、AB＝${AB}m、BC＝${BC}m、CD＝${fmt(CD)}m を はかった（② の図と同じならべ方）。川の幅 AP は？`,
       [[mS(w), true], [mS(rnd(BC * CD / AB, 100)), 'corresp'], [mS(rnd(AB * BC / CD, 100)), 'corresp'], [mS(rnd(AB + CD - BC, 100)), 'diffThink'], [mS(rnd(CD * BC / AB * 2, 100)), 'corresp'], [mS(w + BC), 'calc'], [mS(w + 2), 'calc']],
       `AP：AB ＝ CD：CB → AP ＝ ${AB} × ${fmt(CD)} ÷ ${BC} ＝ <b>${w}m</b>。`);
@@ -798,7 +800,7 @@
   }
   function genQ4(focus) {
     // 水たまり：目の高さ e、目〜水たまり d1、水たまり〜木 d2 → 木 ＝ e·d2／d1
-    const e = pick([1.5, 1.6]), d1 = pick([2, 3, 4]), x = pick([6, 7.5, 8, 9, 12]), d2 = rnd(x * d1 / e, 100);
+    const e = pick([1.5, 1.6]), d1 = pick([2, 3, 4]), x = pick([6, 7.5, 8, 9, 12].filter(v => exact2(v * d1 / e))), d2 = rnd(x * d1 / e, 100);
     return mkQ('mirror', `目の高さ ${e}m の人が、足もとから ${d1}m の水たまりに木のてっぺんがうつるのを見た。水たまりから木の根もとまでは ${fmt(d2)}m。木の高さは？`,
       [[mS(x), true], [mS(rnd(e * d1 / d2, 100)), 'ratioOrder'], [mS(rnd(d1 * d2 / e, 100)), 'ratioOrder'], [mS(rnd(d2 - d1 + e, 100)), 'diffThink'], [mS(x + 1), 'calc'], [mS(x + 2), 'calc']],
       `入る角 ＝ はね返る角 で、2つの直角三角形は相似。${e}：${d1} ＝ x：${fmt(d2)} → x ＝ <b>${fmt(x)}m</b>。`);
@@ -1076,14 +1078,14 @@
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '', downKind = '';   // いま動かしている指と、その種類（ペン・指・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = downKind; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downKind = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; downKind = kind; return; }   // 前の指は もう はなれている（ペンのときの手のひらでは乗りかえない）
     e.stopImmediatePropagation();
   }, true);
 })();

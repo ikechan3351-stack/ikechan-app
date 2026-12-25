@@ -520,7 +520,7 @@ function drawGauge(ctx, box, level, start) {
   ctx.beginPath(); ctx.moveTo(box.x, y(level)); ctx.lineTo(box.x + box.w, y(level)); ctx.strokeStyle = '#0277bd'; ctx.lineWidth = 4; ctx.stroke();
   ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(box.x, y(start)); ctx.lineTo(box.x + box.w, y(start)); ctx.strokeStyle = '#ad1457'; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]);
   for (let z = 0; z <= TANK_H; z++) tag(ctx, z, box.x + box.w * (box.w < 110 ? 0.68 : 0.55), y(z), clamp(Math.min(k * 0.55, box.w * 0.26), 14, 26), '#263238');
-  if (box.w < 94) { ctx.restore(); return; }                  // せまい ときは ことばを はぶく
+  if (box.w < 110) { ctx.restore(); return; }                  // せまい ときは ことばを はぶく
   const fs = clamp(box.w * 0.12, 11, 14);
   tag(ctx, 'はじめ', box.x + box.w * 0.82, y(start) + fs * 0.85, fs, '#ad1457');
   if (Math.abs(level - start) > 0.3) tag(ctx, 'いま', box.x + box.w * 0.84, y(level) - fs * 0.85, fs, '#01579b');
@@ -901,7 +901,7 @@ function tankSVG(o) {
 }
 const showQuiz = (() => {
   const KIND = { vol: '石の 体積', out: 'とり出すと？', rise: '何cm 上がる？', over: 'あふれた 水', how: '正しい はかり方' };
-  let qs, qi, q, first, trips, tries, answered, prev = '', pad;
+  let qs, qi, q, first, trips, tries, answered, answeredAt = 0, prev = '', pad;
   function makeQ(kind) {
     for (;;) {
       const D = pick([10, 15, 20]), W = pick([20, 25, 30]), A = D * W, up = rnd(1, 5), lo = rnd(8, 14), r = { kind, D, W, A, up, lo, hi: lo + up };
@@ -921,7 +921,7 @@ const showQuiz = (() => {
         <p class="qlead" id="qText"></p><svg class="fig" id="qFig" style="cursor:default;touch-action:auto" viewBox="0 0 400 205"></svg><div class="cands" id="qC"></div><div id="qFb"></div>
         <div class="btn-row"><button class="act-btn b-main" id="qNext" hidden>つぎへ ▶</button>${TEACHER ? '<button class="act-btn b-teacher" id="qAns">💡 こたえ</button>' : ''}<button class="act-btn b-reset" id="qRe">🔄 さいしょから</button></div><div id="qT"></div></div>
       <div class="card" id="padCard"><div id="pad"></div></div></div>`;
-    pad = activePad = makePad($('#pad'), '', (v) => { if (answered) next(); else num(v); });
+    pad = activePad = makePad($('#pad'), '', (v) => { if (answered) { if (Date.now() - answeredAt > 700) next(); } else num(v); });
     $('#qNext').addEventListener('click', next); $('#qRe').addEventListener('click', () => { newSet(); load(); });
     if (TEACHER) $('#qAns').addEventListener('click', () => { $('#qT').innerHTML = `<p class="ans-t">こたえ：${answerText()}</p>`; });
     load();
@@ -944,12 +944,12 @@ const showQuiz = (() => {
     }
     say('図を 見て 考えよう');
   }
-  function ok() { answered = true; if (tries === 1) first++; sfx.correct(); cheer('せいかい！'); $('#qFb').innerHTML = `<p class="fb ok">せいかい！ ${answerText()}</p>`; $('#qNext').hidden = false; }
+  function ok() { answered = true; answeredAt = Date.now(); if (tries === 1) first++; sfx.correct(); cheer('せいかい！'); $('#qFb').innerHTML = `<p class="fb ok">せいかい！ ${answerText()}</p>`; $('#qNext').hidden = false; }
   function choose(b) {
     if (answered) return; tries++;
     $$('#qC .cand').forEach((x) => { x.classList.toggle('ok', x.dataset.c === 'good'); x.classList.toggle('ng', x === b && b.dataset.c !== 'good'); });
     if (b.dataset.c === 'good') { ok(); return; }
-    answered = true; sfx.soft(); $('#qNext').hidden = false;
+    answered = true; answeredAt = Date.now(); sfx.soft(); $('#qNext').hidden = false;
     $('#qFb').innerHTML = `<p class="fb ng">${b.dataset.c === 'half' ? '水から 出て いる 分は、水面を 上げて いないよ。だから 小さく なって しまう。' : 'こぼれた 水の 分だけ、上がった 高さが 小さく なって しまうよ。'}</p><p class="fb ok" style="margin-top:6px">こたえは ${answerText()}</p>`;
   }
   // まちがえた 数から つまずきの 型を 見つける
@@ -967,7 +967,7 @@ const showQuiz = (() => {
     if (t && !q.trip) { trips[t] = (trips[t] || 0) + 1; q.trip = tripHTML(t); if (!qs[qi].similar) qs.splice(qi + 1, 0, { kind: q.kind, similar: true }); $('#qProg').textContent = `もんだい ${qi + 1} / ${qs.length}`; }
     const hint = q.kind === 'rise' ? `<p class="hintbox">💡 底の 面積 × 上がった 高さ ＝ 石の ${TAISEKI}。だから ${TAISEKI} ÷ 底の 面積 だよ。</p>` : '';
     let h = `<p class="fb ng">${tries >= 2 ? 'ざんねん…' : 'おしい！ もう いちど 考えよう'}</p>${q.trip || hint}`;
-    if (tries >= 2) { answered = true; h += `<p class="fb ok" style="margin-top:6px">こたえは ${answerText()}</p>`; $('#qNext').hidden = false; } else pad.clear();
+    if (tries >= 2) { answered = true; answeredAt = Date.now(); h += `<p class="fb ok" style="margin-top:6px">こたえは ${answerText()}</p>`; $('#qNext').hidden = false; } else pad.clear();
     $('#qFb').innerHTML = h;
   }
   function next() { if (qi + 1 < qs.length) { qi++; load(); } else finish(); }
@@ -1015,14 +1015,14 @@ setMode('sink');
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, fingerType = '', downType = '';   // いま動かしている指・ペン
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; fingerType = downType; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downType = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === fingerType) { finger = null; downType = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの 手のひらでは かわらない）
     e.stopImmediatePropagation();
   }, true);
 })();

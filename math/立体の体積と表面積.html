@@ -1301,7 +1301,12 @@
     a.innerHTML = h;
     a.querySelectorAll('.key').forEach(b => b.addEventListener('click', () => press(b.dataset.k)));
     const go = a.querySelector('.go');
-    go.addEventListener('click', () => (q.done ? newQ() : checkQ()));
+    go.addEventListener('click', () => {
+      // 正解すると同じ場所のボタンが「つぎの問題」にかわるので、2度押しで説明をとばさないようにする
+      if (Date.now() - (st.goAt || 0) < 500) return;
+      st.goAt = Date.now();
+      if (q.done) newQ(); else checkQ();
+    });
     $('btnEndQ').addEventListener('click', endQ);
   }
   function checkQ() {
@@ -1703,14 +1708,16 @@
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '';   // いま動かしている指と、その種類（ペン・指・マウス）
+  let now = '';                    // いま とどいた動きの種類
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = now; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    now = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && now === kind) { finger = null; return; }   // 前の指は もう はなれている（ペンのあいだの手のひらは のぞく）
     e.stopImmediatePropagation();
   }, true);
 })();

@@ -874,13 +874,15 @@
   }
   // ドラッグ
   (() => {
-    const svg = $('p2Svg'); let dragI = -1, moved = false;
+    const svg = $('p2Svg'); let dragI = -1, moved = false, pid = null;
     svg.addEventListener('pointerdown', e => {
+      if (dragI >= 0 && !e.isPrimary) return;   // 動かしているあいだの2本目の指は使わない
       const g = e.target.closest('[data-h]'); if (!g) return;
+      pid = e.pointerId;
       dragI = +g.dataset.h; moved = false; push(); svg.setPointerCapture(e.pointerId); e.preventDefault();
     });
     svg.addEventListener('pointermove', e => {
-      if (dragI < 0) return;
+      if (dragI < 0 || e.pointerId !== pid) return;
       const p = svgX(svg, e), s = S[2];
       moved = true;
       if (p.x < AXL - 30) s.pos[dragI] = null;    // 左のはしにもどすと、置く前にもどる
@@ -888,7 +890,7 @@
       s.ok = false; s.bad = s.bad.filter(b => b !== dragI);
       drawP2();
     });
-    const up = () => { if (dragI < 0) return; if (!moved) HIST[2].pop(); dragI = -1; renderTeacher(); };
+    const up = (e) => { if (dragI < 0 || e.pointerId !== pid) return; if (!moved) HIST[2].pop(); dragI = -1; renderTeacher(); };
     svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
   })();
   document.querySelectorAll('[data-snap]').forEach(b => b.addEventListener('click', () => { snapStep = +b.dataset.snap; renderP2(); }));
@@ -1350,14 +1352,16 @@
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '';   // いま動かしている指と、その種類（ペン・指・マウス）
+  const kinds = {};               // ふれている指の番号 → 種類
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = kinds[id] || ''; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    if (type === 'pointerdown') kinds[e.pointerId] = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; return; }   // 前の指は もう はなれている
     e.stopImmediatePropagation();
   }, true);
 })();

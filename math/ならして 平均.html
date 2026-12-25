@@ -101,8 +101,9 @@
 
   /* ===== 絵（SVG） ===== */
   .svgwrap { position: relative; width: 100%; height: clamp(300px, 56vh, 720px); border-radius: 14px; overflow: hidden;
-    background: linear-gradient(180deg, #fbfcff 0%, #eef1fa 100%); touch-action: none; user-select: none; -webkit-user-select: none; }
+    background: linear-gradient(180deg, #fbfcff 0%, #eef1fa 100%); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   .svgwrap svg { display: block; width: 100%; height: 100%; }
+  .svgwrap.blocks, .svgwrap.grab { touch-action: none; }   /* ドラッグする 図だけ、ページを 動かさない */
   .svgwrap.blocks { cursor: grab; }
   .svgwrap.blocks.drag { cursor: grabbing; }
   .svghint { position: absolute; left: 8px; right: 8px; top: 4px; text-align: center; font-size: 1rem; color: #607d8b; font-weight: bold; pointer-events: none; }
@@ -190,6 +191,7 @@
     .stage { grid-template-columns: 1fr; }
     .svgwrap { height: clamp(260px, 48vh, 600px); }
   }
+  @media (max-width: 600px) { .editor { grid-template-columns: 1fr; } }
   @media (min-width: 900px) and (orientation: landscape) and (max-height: 820px) {
     body { padding-top: 6px; }
     .wrap { gap: 6px; }
@@ -464,6 +466,8 @@ function tween(obj, key, to, ms) {
   });
 }
 function stopTweens() {
+  // ならす とちゅうの アニメも やめる（つぎの 場面で「そろった！」と 出ない ように）
+  for (const m of [LV, CA, ZE, ST, TC]) if (m.lev) m.lev.anim = null;
   const list = tweens; tweens = [];
   for (const t of list) { t.obj[t.key] = t.to; t.res(); }
 }
@@ -1297,7 +1301,7 @@ const VIEW_KARI = {
     return `<div class="sgrp"><span class="slabel">データ</span>${KARI_SETS.map((p, k) =>
       `<button class="chip${KA.di === k ? ' active' : ''}" data-act="kadi" data-v="${k}">${p.icon} ${p.title}</button>`).join('')}</div>`;
   },
-  build() { stageBuild('緑の 線を 上下に ドラッグして「かりの へいきん」を きめよう'); },
+  build() { stageBuild('緑の 線を 上下に ドラッグして「かりの へいきん」を きめよう'); $('#svgwrap').classList.add('grab'); },
   update() {
     const D = KARI_SETS[KA.di], n = D.data.length, k = KA.kari, u = D.unit;
     const ups = D.data.filter((v) => v > k).map((v) => v - k), dns = D.data.filter((v) => v < k).map((v) => k - v);
@@ -1522,7 +1526,7 @@ const VIEW_QUIZ = {
     if (q.data) { paintSvg(drawChart({ vals: q.data, kind: 'bar', sc: { min: 0, max: q.chart.max, step: q.chart.step, unit: q.unit }, labels: q.labels })); return; }
     // データの ない もんだい：絵で 場面を 見せる
     const many = Math.min(q.n || 10, 30), icons = Array.from({ length: many }, (_, i) => `<text x="${40 + (i % 15) * 40}" y="${80 + Math.floor(i / 15) * 60}" font-size="32">${q.icon}</text>`).join('');
-    paintSvg({ w: 660, h: 240, svg: `${icons}<text x="330" y="${many > 15 ? 210 : 160}" text-anchor="middle" font-size="24" font-weight="bold" fill="#455a64">${q.kind === 'stride' ? `10歩 ${HEIKIN} ${fmt(q.m)}m → ${q.n}歩` : `1こ（1日）${HEIKIN} ${fmt(q.m)} × ${q.n}`}</text>` });
+    paintSvg({ w: 660, h: 240, svg: `${icons}<text x="330" y="${many > 15 ? 210 : 160}" text-anchor="middle" font-size="24" font-weight="bold" fill="#455a64">${q.kind === 'stride' ? `10歩 平均 ${fmt(q.m)}m → ${q.n}歩` : `1こ（1日）平均 ${fmt(q.m)} × ${q.n}`}</text>` });
   },
   check(v, str) {
     const q = HQ.q;
@@ -1874,14 +1878,14 @@ if (TEACHER) setMode('teacher');   // 先生モードは 画面が できてか�
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, fingerType = '', downType = '';   // いま動かしている指・ペン
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; fingerType = downType; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downType = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === fingerType) { finger = null; downType = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの 手のひらでは かわらない）
     e.stopImmediatePropagation();
   }, true);
 })();

@@ -195,7 +195,7 @@
   .cmp-btn { min-width: 84px; min-height: 72px; font-size: 2.6rem; font-weight: 900; border-radius: 16px; border: 3px solid #64b5f6; background: #fff; cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,0.15); touch-action: manipulation; }
   /* 数の線 */
   .numline { width: 100%; background: #fff; border-radius: 18px; padding: 6px 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
-  .numline svg { width: 100%; display: block; overflow: visible; touch-action: none; cursor: pointer; }
+  .numline svg { width: 100%; display: block; overflow: visible; touch-action: manipulation; cursor: pointer; }
   .numline .lbl { font: bold 13px sans-serif; fill: var(--ink); }
   .numline .lbl.big { font-size: 15px; }
   .numline .cap { font-weight: bold; font-size: 0.95rem; text-align: center; }
@@ -1099,6 +1099,8 @@ function renderControls() {
 function renderSetup() {
   const m = state.mode, s = $('#setup'), q = state.quiz;
   const prog = q ? `<span class="progress">${q.idx} / ${settings.count} もんめ ${q.results.map((r) => (r.ok ? (r.tries === 0 ? '⭐' : '🌟') : '・')).join('')}</span><button class="chip" id="btnRestart">↺ はじめから</button>` : '';
+  // 「ひょうじ」を おす まえの 入力は、「＋1」などで かきなおしても のこす
+  const old = $('#tInput'), typed = old && old.value !== old.defaultValue ? old.value : null;
   let h = '';
   if (m === 'make') h = `<div class="in-row">${prog}</div>`;
   else if (m === 'count') h = `<div class="in-row"><span class="in-label">レベル</span><button class="chip${settings.countLevel === 'easy' ? ' active' : ''}" data-clevel="easy">ふつう</button><button class="chip${settings.countLevel === 'hard' ? ' active' : ''}" data-clevel="hard">むずかしい</button>${prog}</div>`;
@@ -1106,6 +1108,7 @@ function renderSetup() {
   else if (m === 'hissan') h = `<div class="in-row">${['add', 'sub', 'mix'].map((k) => `<button class="chip${settings.hissanKind === k ? ' active' : ''}" data-hkind="${k}">${{ add: 'たしざん', sub: 'ひきざん', mix: 'まぜる' }[k]}</button>`).join('')}<span class="in-label">くり${R('上', 'あ')}がり・くり${R('下', 'さ')}がり</span>${['0', '1', '2', 'mix'].map((k) => `<button class="chip${String(settings.carries) === k ? ' active' : ''}" data-carries="${k}"${k === '2' && settings.max < 999 ? ' disabled' : ''}>${{ 0: 'なし', 1: `1${R('回', 'かい')}`, 2: `2${R('回', 'かい')}`, mix: 'まぜる' }[k]}</button>`).join('')}${settings.max >= 999 ? `<span class="in-label">けた</span>${hrangeChips()}` : ''}${prog}</div>`;
   else if (m === 'teacher') h = `<div class="in-row"><span class="in-label">${R('数', 'かず')}か しき</span><input class="t-input" id="tInput" placeholder="れい：305、76+58、103-8" value="${state.teacher.text}"><button class="chip" id="tShow">▶ ひょうじ</button></div><div class="in-msg" id="tMsg"></div>`;
   s.innerHTML = h;
+  if (typed !== null && $('#tInput')) $('#tInput').value = typed;
   $$('#modeRow .mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
 }
 // ひっさんの けた（2年 ／ 3けたどうし＝3年）
@@ -1120,7 +1123,10 @@ function render() {
   document.body.className = [`mode-${state.mode}`, settings.ruby ? '' : 'no-ruby', calm() ? 'calm' : ''].join(' ').trim();
   const keep = document.activeElement && document.activeElement.id === 'tInput';
   if (!keep) renderSetup();
-  renderDisplay(); renderBoard(); renderSide(); renderLine(); renderControls(); renderSettings();
+  renderDisplay(); renderBoard();
+  // かこむ 10こが ない ときは、ブロックの 上から 指で がめんを 上下に うごかせるように する
+  $('#board').style.touchAction = PLACES.some((_, p) => $$(`#btable .pieces.k${p} .piece:not(.ghost)`).length >= 10) ? 'none' : 'pan-y';
+  renderSide(); renderLine(); renderControls(); renderSettings();
 }
 
 // ブロックの 大きさを 画面に あわせる（はかって、はみ出したら 小さく）
@@ -1730,9 +1736,9 @@ function actHint() {
     if (m === 'count') {
       const c = q.cur;
       if (c.kanji) {
-        const [i, j, h] = digitsOf(c.value);
-        if (lv === 1) say(`① 「${kansuji(c.value)}」の ${kurai(2)}は いくつ？ 「百」の まえの かん数字を 見よう`, 'hint', 7000);
-        else if (lv === 2) say(`② ${R('百', 'ひゃく')}が ${h}こ、${R('十', 'じゅう')}が ${j}こ、${R('一', 'いち')}が ${i}こ。からっぽは 0`, 'hint', 8000);
+        const [i, j, h] = digitsOf(c.value), top = lenOf(c.value) - 1;   // いちばん 大きい くらい
+        if (lv === 1) say(`① 「${kansuji(c.value)}」の ${kurai(top)}は いくつ？ ${top ? `「${PLACES[top].k}」の まえの かん数字を 見よう${digitsOf(c.value)[top] === 1 ? '（なにも なければ 1）' : ''}` : ''}`, 'hint', 7000);
+        else if (lv === 2) say(`② ${h ? `${R('百', 'ひゃく')}が ${h}こ、` : ''}${R('十', 'じゅう')}が ${j}こ、${R('一', 'いち')}が ${i}こ。からっぽは 0`, 'hint', 8000);
         else { state.board.rows.main = rowFromNumber(c.value); c.showCards = true; say('③ おてほん：ブロックと すう字カードで 見てみよう', 'hint', 6000); fitUnit(); }
         render(); return;
       }
@@ -1791,6 +1797,7 @@ function setMode(m) {
   fitUnit();
 }
 function teacherShow(text) {
+  if (ui.busy) return;
   const raw = (text != null ? text : (($('#tInput') && $('#tInput').value) || state.teacher.text)).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[＋]/g, '+').replace(/[−ー－]/g, '-').replace(/\s/g, '');
   const msg = (t) => { const el = $('#tMsg'); if (el) el.textContent = t; };
   let m;
@@ -1810,6 +1817,7 @@ function teacherShow(text) {
     setupSteps(buildHissanSteps(p), initialHissanBoard(p));
   } else return msg('「305」や「76+58」「103-8」のように 入れてね');
   msg('');
+  { const el = $('#tInput'); if (el) el.defaultValue = el.value; }   // ここまでは ひょうじずみ
   state.hl = null;
   fitUnit();
 }
@@ -1829,7 +1837,8 @@ let drag = null;
 const board = $('#board'), lasso = $('#lasso');
 board.addEventListener('pointerdown', (e) => {
   if (ui.busy || !e.isPrimary || (e.button !== undefined && e.button > 0)) return;
-  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, target: e.target.closest('.piece') };
+  if (drag && drag.type !== e.pointerType) return;   // ペンで かこんでいる とちゅうに 手のひらが ふれても とられないように
+  drag = { id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, moved: false, target: e.target.closest('.piece') };
   try { board.setPointerCapture(e.pointerId); } catch (err) { /* なくても よい */ }
 });
 board.addEventListener('pointermove', (e) => {
@@ -1922,7 +1931,7 @@ document.addEventListener('click', (e) => {
   }
 });
 $$('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('open'); }));
-$('#numline').addEventListener('pointerdown', lineTap);
+$('#numline').addEventListener('click', lineTap);   // なぞって がめんを うごかしても 数が かわらないように click で うける
 document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') { if (e.key === 'Enter' && e.target.id === 'tInput') teacherShow(null); return; }
   if ($('.modal.open')) return;

@@ -31,8 +31,8 @@
   }
   .card h2 { font-size: 1rem; margin: 0 0 8px; color: #0d47a1; }
 
-  #chart { width: 100%; height: auto; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
-  .dot { cursor: grab; }
+  #chart { width: 100%; height: auto; display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }   /* 点のないところでは、ページを上下に動かせる */
+  .dot, .dot * { cursor: grab; touch-action: none; }
 
   .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .btn {
@@ -354,6 +354,8 @@
     try { svg.setPointerCapture(e.pointerId); } catch (_) { /* 捕まえられなくても続ける */ }
     kick();
   });
+  // 点をつかんだときは、ページが動かないようにする
+  svg.addEventListener('touchstart', e => { if (e.target.closest('.dot')) e.preventDefault(); }, { passive: false });
   svg.addEventListener('pointermove', e => {
     if (dragId === null) return;
     const v = scoreOf(e);
@@ -413,14 +415,16 @@
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '';   // いま動かしている指と、その種類（ペン・指・マウス）
+  let now = '';                    // いま とどいた動きの種類
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = now; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    now = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && now === kind) { finger = null; return; }   // 前の指は もう はなれている（ペンのあいだの手のひらは のぞく）
     e.stopImmediatePropagation();
   }, true);
 })();

@@ -459,6 +459,7 @@ function loadProb(i) {
   resetProof();
 }
 function resetProof() {
+  clearTimeout(autoTimer);
   const n = roles().length;
   st.rows = Array(n).fill(null); st.hist = []; st.hint = 0; st.miss = 0; st.done = false; st.glow = -1; st.last = null;
   st.wr = Array(n).fill(''); st.wfb = Array(n).fill(null); st.wfact = []; st.tried = false;
@@ -819,7 +820,7 @@ function showHint(n) {
   if (st.hint >= 3) {
     const c = cardOf(pr.sol[0]);
     out.push('③ 最初の行は「<b>' + esc(c.t) + '</b>」。');
-    if (st.mode === 'puzzle' && !st.rows[0]) { st.rows[0] = c.id; st.glow = 0; }
+    if (st.mode === 'puzzle' && !st.rows[0]) { st.rows[0] = c.id; st.glow = 0; checkDone(); }
     if (st.mode === 'write' && !st.wr[0].trim()) st.wr[0] = c.t;
   }
   $('#hintOut').innerHTML = out.map(s => `<div>${s}</div>`).join('');
@@ -1071,6 +1072,7 @@ function printSheet() {
 /* =====================================================================
    12. 先生モード：答えを1行ずつ自動で組み立てる
    ===================================================================== */
+let autoTimer = null;   // 自動の組み立ての予約（問題をかえたとき・やり直したときは とり消す）
 function autoSolve() {
   if (st.mode !== 'puzzle') { st.mode = 'puzzle'; }
   resetProof(); renderAll();
@@ -1078,9 +1080,9 @@ function autoSolve() {
   const step = () => {
     if (i >= sol.length) return;
     place(sol[i], i); i++;
-    setTimeout(step, 1300);
+    autoTimer = setTimeout(step, 1300);
   };
-  setTimeout(step, 500);
+  autoTimer = setTimeout(step, 500);
 }
 
 /* =====================================================================
@@ -1098,6 +1100,7 @@ document.addEventListener('click', ev => {
   if (t.id === 'splitBtn') { st.split = !st.split; drawFig(); return renderMode(); }
   if (t.id === 'figReset') { st.p = Object.assign({}, prob().p0); return drawFig(); }
   if (t.id === 'undo') {
+    clearTimeout(autoTimer);
     const h = st.hist.pop(); if (!h) return setMsg('もどせる操作がない。', 'bad');
     const o = JSON.parse(h); st.rows = o.rows; st.hint = o.hint; st.wr = o.wr; st.done = false; st.wfb = st.wfb.map(() => null); st.wfact = []; setMsg('');
     return renderAll();
@@ -1156,14 +1159,16 @@ renderAll();
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '';   // いま動かしている指と、その種類（ペン・指・マウス）
+  const kinds = {};               // ふれている指の番号 → 種類
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = kinds[id] || ''; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    if (type === 'pointerdown') kinds[e.pointerId] = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; return; }   // 前の指は もう はなれている
     e.stopImmediatePropagation();
   }, true);
 })();

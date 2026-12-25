@@ -784,7 +784,8 @@
     level: 1, orig: null, eq: null, rows: [], hist: [],
     phase: 'solve',          // solve（解いている）／ quiz（3択）／ check（検算）／ clear（おわり）
     cards: null, busy: false, hint: 0, lastKey: '', isWs: false, lastSolved: null, steps: 0, checkFail: 0,
-    sessTrips: {}, auto: false
+    sessTrips: {}, auto: false,
+    run: 0                   // 問題を出すたびにふえる番号（前の問題の動きが あとから入らないように）
   };
 
   // ----- 天秤のアイコン -----
@@ -916,7 +917,9 @@
       sndMove();
     } else sndOK();
     setMsg('<span class="mark-ok">○</span> ' + c.why, 'ok');
+    const run = st.run;
     await sleep(st.auto ? 900 : 700);
+    if (run !== st.run) return;   // 待っているあいだに 新しい問題・もういちど を押したら、前の一手は使わない
     st.pending = c;
     if (c.quiz && $('optQuiz').checked) { st.busy = false; showQuiz(c); return; }
     commit(c);
@@ -958,13 +961,16 @@
   // 一手を式に反映して、きろくに残す
   async function commit(c) {
     st.hist.push({ eq: cloneE(st.eq), rows: st.rows.slice(), steps: st.steps });
+    st.busy = true;          // 途中の式を見せているあいだは「もどす」などを受けつけない
     const out = c.run();
     st.steps++;
     if (out.length === 2) {
       // 等式の性質：とちゅうの式（3x+5−5＝14−5）を見せてから、計算した式へ
       st.rows.push({ e: out[0], why: c.why });
       st.eq = out[0]; renderEq(); flashEq(); renderSteps();
+      const run = st.run;
       await sleep(900);
+      if (run !== st.run) return;
       st.rows.push({ e: out[1], why: '<span class="sub">計算する</span>' });
       st.eq = out[1];
     } else {
@@ -1075,6 +1081,7 @@
   /* ---------- 問題を出す・もどす ---------- */
   function load(e, isWs) {
     stopAuto();
+    st.run++;
     st.orig = cloneE(e); st.eq = cloneE(e); st.isWs = !!isWs;
     st.rows = [{ e: cloneE(e), why: 'もとの式' }];
     st.hist = []; st.steps = 0; st.phase = 'solve'; st.busy = false;

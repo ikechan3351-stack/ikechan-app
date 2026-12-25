@@ -232,6 +232,8 @@
   .hatten { display: inline-block; background: #ede7f6; color: #4527a0; border: 2px solid #9575cd; border-radius: 8px; padding: 0 6px; font-size: .8rem; font-weight: bold; line-height: 1.5; vertical-align: middle; }
   .footer-links { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: center; font-size: 0.9rem; margin-top: 4px; }
   .footer-links a { color: var(--accent-dark, #00695c); font-weight: bold; }
+  /* 横向きでは、右はしの「ワークシート」のつまみが ボタンに かさならないように あけておく */
+  @media (min-width: 900px) { html body.ws-on.ws-collapsed { padding-right: 58px !important; } }
 </style>
 </head>
 <body>
@@ -1353,7 +1355,7 @@ function tcGo(s, fwd = true) {
 }
 const VIEW_TEACHER = {
   setup: () => `<div class="sgrp"><span class="slabel">${R('場面', 'ばめん')}</span>${chips('tcsc', TC_IDS.map((id, i) => [i, `${sceneById(id).icon} ${sceneById(id).short}`]), TC.si)}</div>`,
-  enter() { TC.auto = false; tcGo(0, false); },
+  enter() { this.build(); /* 先に 画面の 部品を 作る */ TC.auto = false; tcGo(0, false); },
   leave() { TC.auto = false; clearTimeout(TC.timer); },
   build: () => stageBuild('', true),
   update() {
@@ -1398,6 +1400,7 @@ function svgPt(e) {
 }
 function bindPointer() {
   const w = $('#svgwrap');
+  w.style.touchAction = curView().pointer ? 'none' : 'manipulation';   // ドラッグしない 絵の 上では ページを スクロールできる ように
   w.addEventListener('pointerdown', (e) => {
     const v = curView(), p = svgPt(e);
     if (!v.pointer || !p) return;
@@ -1880,11 +1883,12 @@ if (TEACHER) setMode('teacher');   // 先生モードは 画面が できてか�
   let finger = null;   // いま動かしている指
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  let downKind = '', kind = '';   // さいごに ふれた もの・動かしている ものの しゅるい（mouse・pen・touch）
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = downKind; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downKind = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; downKind = kind; return; }   // 前の指は もう はなれている（ペンのときの手のひらでは乗りかえない）
     e.stopImmediatePropagation();
   }, true);
 })();

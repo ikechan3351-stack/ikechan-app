@@ -158,8 +158,11 @@
   }
   @media (max-width: 600px) {
     .palette { flex-wrap: wrap; }
-    /* スマホの たて向き：道具は 上に よこ ならび に して、ボードを 広く */
-    .main { flex-direction: column; }
+    /* スマホの たて向き：道具は 上に よこ ならび に して、ボードを 広く。画面に 入りきらない ぶんは たてに スクロール */
+    html { height: auto; }
+    body { height: auto; min-height: 100dvh; overflow-x: hidden; overflow-y: auto; }
+    .main { flex-direction: column; flex: 1 0 auto; }
+    .boardwrap { flex: 1 0 340px; }
     .tools { flex-direction: row; overflow-x: auto; padding: 4px; }
     .tool { width: auto; min-width: calc(var(--btn) + 6px); min-height: var(--btn); padding: 0 6px; }
     .tool .ic { font-size: 1.2rem; }
@@ -402,7 +405,10 @@ let W = 0, H = 0, DPR = 1, CELL = 44, OX = 0, OY = 0, COLS = 0, ROWS = 0;
 /* マスの 大きさ（先生モードでは 少し 大きく） */
 function cellSize() {
   const base = { L: 60, M: 44, S: 30 }[S.cellKey];
-  return S.teacher ? Math.round(base * 1.25) : base;
+  const c = S.teacher ? Math.round(base * 1.25) : base;
+  // せまい 画面で、お題の 形が「小」でも 入りきらない ときは、ぜんぶ 見える 大きさまで ちぢめる
+  if (S.need && S.cellKey === 'S') return Math.max(14, Math.min(c, Math.floor((W - 16) / S.need.x), Math.floor((H - 16) / S.need.y)));
+  return c;
 }
 
 function resize() {
@@ -1348,19 +1354,23 @@ function samePlace(p, q) {
 }
 
 /* ---------- ゆび・マウスの うごき ---------- */
+let rectOwner = { id: null, type: '' };   // 長方形を かいて いる 指
 const downs = new Map();   // つくる 道具：ゆびを おいた 格子点
 cv.addEventListener('pointerdown', e => {
   const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
   cv.setPointerCapture(e.pointerId);
   if (S.tool === 'make') {
     const pt = nearLattice(px, py);
-    downs.set(e.pointerId, { pt, moved: false });
+    if (rectDrag && e.isPrimary && e.pointerType === rectOwner.type) { rectDrag = null; downs.clear(); }   // はなした しらせが こなかった ときの そなえ
+    downs.set(e.pointerId, { pt, moved: false, skip: !!rectDrag });
     return;
   }
   if (S.tool === 'cut') {
+    // きる 線は 1本の 指だけ（手のひらが 先に ふれて いた ときは ペンに ゆずる）
+    if (cutDrag && cutDrag.id !== e.pointerId && !(e.isPrimary && e.pointerType === cutDrag.type) && !(e.pointerType === 'pen' && cutDrag.type === 'touch')) return;
     // 色板の 上でも 外でも、格子点から 線を ひきはじめる
     const pt = nearLattice(px, py) || (() => { const [gx, gy] = toGrid(px, py); return [Math.max(0, Math.min(COLS, Math.round(gx))), Math.max(0, Math.min(ROWS, Math.round(gy)))]; })();
-    cutDrag = { id: e.pointerId, start: pt, end: null };
+    cutDrag = { id: e.pointerId, type: e.pointerType, start: pt, end: null };
     draw();
     return;
   }
@@ -1402,9 +1412,11 @@ cv.addEventListener('pointermove', e => {
   if (S.tool === 'make') {
     const d = downs.get(e.pointerId);
     const pt = nearLattice(px, py);
+    if (rectDrag && rectOwner.id !== e.pointerId) return;   // 長方形を かくのは はじめの 指だけ
     if (d && d.pt && !S.making.length && pt && pt[0] !== d.pt[0] && pt[1] !== d.pt[1]) {
       // つくりかけが ない ときに ゆびを すべらせると 長方形
-      d.moved = true; rectDrag = [d.pt, pt];
+      d.moved = true; rectDrag = [d.pt, pt]; rectOwner = { id: e.pointerId, type: e.pointerType };
+      for (const o of downs.values()) if (o !== d) o.skip = true;   // ほかの 指は 点を うたない
     } else if (d && d.moved && pt) {
       rectDrag = [d.pt, pt];
     }
@@ -1448,6 +1460,7 @@ function endPointer(e) {
   if (S.tool === 'make') {
     const d = downs.get(e.pointerId); downs.delete(e.pointerId);
     if (!d) return;
+    if (rectDrag && rectOwner.id !== e.pointerId) return;   // べつの 指が 長方形を かいて いる 間は なにも しない
     if (d.moved && rectDrag) {
       const [a, b] = rectDrag; rectDrag = null;
       if (a[0] !== b[0] && a[1] !== b[1]) {
@@ -1457,7 +1470,7 @@ function endPointer(e) {
       after(); return;
     }
     rectDrag = null;
-    if (d.pt && e.type === 'pointerup') addVertex(d.pt);
+    if (d.pt && !d.skip && e.type === 'pointerup') addVertex(d.pt);
     draw();
     return;
   }
@@ -1595,7 +1608,15 @@ function applySettings() {
 $('setBtn').onclick = () => { $('setDlg').hidden = false; };
 $('setClose').onclick = () => { $('setDlg').hidden = true; };
 document.querySelectorAll('[data-level]').forEach(b => b.onclick = () => { S.level = b.dataset.level; applySettings(); });
-document.querySelectorAll('[data-cell]').forEach(b => b.onclick = () => { S.cellKey = b.dataset.cell; applySettings(); });
+document.querySelectorAll('[data-cell]').forEach(b => b.onclick = () => {
+  const order = ['S', 'M', 'L'], old = S.cellKey;
+  S.cellKey = b.dataset.cell; applySettings(); resize();
+  // 大きく すると 色板が ボードから はみ出す ときは、もとの 大きさに もどす
+  if (order.indexOf(S.cellKey) > order.indexOf(old) && S.pieces.some(p => p.pts.some(([x, y]) => x > COLS || y > ROWS))) {
+    S.cellKey = old; applySettings(); resize();
+    toast('色板が 見えなく なるので、マスを これ以上 大きく できません');
+  }
+});
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.teacher = b.dataset.mode === 'teacher'; applySettings(); });
 
 /* =====================================================================
@@ -1617,7 +1638,7 @@ const sameUpToShift = (a, b) => {
   return sameSet(n(a), n(b));
 };
 // 面積の 答え（数）を 読む。「12」「12マス」「12cm2」など
-function readNum(s) { const m = String(s).replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).match(/\d+(\.\d+)?/); return m ? Number(m[0]) : NaN; }
+function readNum(s) { const m = String(s).replace(/[−－]/g, '-').replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : NaN; }
 
 /* つまずき①「半マスの 数え方」：マスを 数える ときに、ななめに 切れた マスを 1 と 数える／数えない */
 function cellCount(polys) {
@@ -1788,6 +1809,7 @@ const SCENES = [
 ];
 
 /* ---------- お題の 状態 ---------- */
+const LIST = SCENES.filter(x => !HUB_LEVEL || x.level === HUB_LEVEL);   // 目次と ◀▶ に 出す お題（ひらいた 学年だけ）
 S.scene = null; S.picks = []; S.hintIdx = 0; S.miss = 0; S.showAns = false; S.showHalf = null; S.showCenterLines = false; S.lastFb = '';
 
 function loadScene(id) {
@@ -1801,10 +1823,12 @@ function loadScene(id) {
     S.pieces.push({ id: S.nextId++, pts, c: d.c, g: newGhost(pts), name: d.name, lock: d.lock, vn: d.vn });
   }
   S.level = sc.level;
+  $('taskAns').dataset.sc = '';   // 前に かいた 答えは のこさない
   // お題の 形が 入りきらない ときは マスを 小さく する
   const xs = sc.pieces.flatMap(p => p.pts.map(q => q[0])), ys = sc.pieces.flatMap(p => p.pts.map(q => q[1]));
   const exp = sc.expected ? sc.expected() : [];
   const needX = Math.max(...xs, ...exp.map(q => q[0])) + 1, needY = Math.max(...ys, ...exp.map(q => q[1])) + 1;
+  S.need = { x: needX, y: needY };
   renderTask();                 // お題の おびを 先に 出して、ボードの 高さを きめる
   applySettings(); resize();
   const order = ['L', 'M', 'S'];
@@ -1820,6 +1844,8 @@ function loadScene(id) {
   applySettings();
 }
 function freeMode() {
+  S.need = null;
+  if (HUB_LEVEL) S.level = HUB_LEVEL;   // 小学生用・中学生用で ひらいた ときは その 学年の まま
   S.scene = null; S.pieces = []; S.ghosts = {}; S.lastMove = null; undoStack.length = 0; redoStack.length = 0;
   try { history.replaceState(null, '', '?scene=free' + (S.teacher ? '&teacher=1' : '') + HUB_Q); } catch (e) { /* なにもしない */ }
   $('menuDlg').hidden = true; showFb(''); renderTask(); setTool('make'); applySettings();
@@ -1831,9 +1857,12 @@ function renderTask() {
   if (!sc) { requestAnimationFrame(() => { resize(); placeSelbar(); }); return; }
   $('taskChip').textContent = sc.grade + '　' + sc.title;
   $('taskText').textContent = sc.text;
-  const A = $('taskAns'); A.innerHTML = '';
+  const A = $('taskAns');
+  const keep = $('ansIn') && A.dataset.sc === sc.id ? $('ansIn').value : '';   // かいた 数は ヒントを 見ても のこす
+  A.dataset.sc = sc.id; A.innerHTML = '';
   if (sc.ans === 'num') {
     A.innerHTML = '<input id="ansIn" inputmode="decimal" autocomplete="off" aria-label="答え"><span class="unit">' + (sc.level === 'chu' ? 'cm²' : 'マス') + '</span>';
+    $('ansIn').value = keep;
   } else if (sc.ans === 'multi' || sc.ans === 'one') {
     for (const c of sc.choices) {
       const b = document.createElement('button'); b.className = 'btn pick' + (S.picks.includes(c) ? ' on' : ''); b.textContent = c;
@@ -1852,8 +1881,8 @@ function renderTask() {
   $('taskHint').disabled = S.hintIdx >= nh;
   // 答えは、先生モードでは いつでも、子どもモードでは 2回 まちがえるか ヒントを ぜんぶ 見た あと
   $('taskAnswer').hidden = !(S.teacher || S.miss >= 2 || S.hintIdx >= nh);
-  const i = SCENES.indexOf(sc);
-  $('taskPrev').disabled = i <= 0; $('taskNext').disabled = i >= SCENES.length - 1;
+  const i = LIST.indexOf(sc);
+  $('taskPrev').disabled = i <= 0; $('taskNext').disabled = i >= LIST.length - 1;
   requestAnimationFrame(() => { resize(); placeSelbar(); });
 }
 function showFb(html, cls, trip) {
@@ -1872,6 +1901,9 @@ $('fbClose').onclick = () => { $('fbBox').hidden = true; };
 function checkScene() {
   const sc = S.scene; if (!sc) return;
   S.showHalf = null; S.showCenterLines = false;
+  // まだ 答えて いない ときは、まちがいに かぞえない
+  if (sc.ans === 'num' && Number.isNaN(readNum($('ansIn').value))) { showFb('数を 入れてね', 'hint'); draw(); return; }
+  if ((sc.ans === 'multi' || sc.ans === 'one') && !S.picks.length) { showFb('答えを えらんでね', 'hint'); draw(); return; }
   let r;
   if (sc.ans === 'num') r = areaCheck(sc, readNum($('ansIn').value));
   else r = sc.check(S.picks);
@@ -1898,14 +1930,14 @@ $('taskAnswer').onclick = () => {
   showFb(S.showAns ? '👀 ' + S.scene.answerText : '', 'answer');
   draw();
 };
-$('taskPrev').onclick = () => { const i = SCENES.indexOf(S.scene); if (i > 0) loadScene(SCENES[i - 1].id); };
-$('taskNext').onclick = () => { const i = SCENES.indexOf(S.scene); if (i < SCENES.length - 1) loadScene(SCENES[i + 1].id); };
+$('taskPrev').onclick = () => { const i = LIST.indexOf(S.scene); if (i > 0) loadScene(LIST[i - 1].id); };
+$('taskNext').onclick = () => { const i = LIST.indexOf(S.scene); if (i < LIST.length - 1) loadScene(LIST[i + 1].id); };
 $('taskReset').onclick = () => { if (S.scene) loadScene(S.scene.id); };
 
 function openMenu() {
   const L = $('menuList'); L.innerHTML = '';
   const groups = [];
-  for (const sc of SCENES.filter(x => !HUB_LEVEL || x.level === HUB_LEVEL)) { let g = groups.find(x => x.k === sc.grade); if (!g) groups.push(g = { k: sc.grade, items: [] }); g.items.push(sc); }
+  for (const sc of LIST) { let g = groups.find(x => x.k === sc.grade); if (!g) groups.push(g = { k: sc.grade, items: [] }); g.items.push(sc); }
   for (const g of groups) {
     const h = document.createElement('div'); h.className = 'gr'; h.textContent = g.k; L.appendChild(h);
     const box = document.createElement('div'); box.className = 'items';

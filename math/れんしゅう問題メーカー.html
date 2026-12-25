@@ -573,6 +573,7 @@ const ANSWER_TYPES = {
       if (!Frac.eq(Frac.of(w * d + n, d), ans)) return { ok: false };
       if (gcd(n, d) > 1) return { soft: true, hint: '{約分|やくぶん}できるよ' };
       if (d === 1) return { soft: true, hint: '{整数|せいすう}で こたえよう' };
+      if (w > 0 && n >= d) return { soft: true, hint: '{分数|ぶんすう}の ところを 1より 小さく しよう' };
       return { ok: true };
     },
     toFields: ans => ans.d === 1 ? { w: String(ans.n), n: '', d: '' } : { w: '', n: String(ans.n), d: String(ans.d) },
@@ -580,7 +581,7 @@ const ANSWER_TYPES = {
   },
   ratio: {       // ○ ： ○（かんたんな比）
     fields: [{ id: 'a' }, { id: 'b' }],
-    layout: f => `${f('a')}<span>：</span>${f('b')}`,
+    layout: f => `<span style="display:inline-flex;align-items:center;gap:inherit;white-space:nowrap">${f('a')}<span>：</span>${f('b')}</span>`,
     check(ans, inp) {
       if (inp.a === '' || inp.b === '') return inp.a === '' && inp.b === '' ? { empty: true } : { soft: true, hint: '2つとも いれてね' };
       const a = Number(inp.a), b = Number(inp.b);
@@ -1225,7 +1226,8 @@ function hissanHtml(p, mode, ansStr) {
     + row(OPS[p.ops[0]], b, 'line')
     + work
     + row('', mode === 'blank' ? '' : ansStr, 'ans ' + ansCls, cursor)
-    + '</table>';
+    + '</table>'
+    + (mode === 'screen' ? `<div style="font-size:0.4em;color:var(--accent-dark)">${R('{大|おお}きい {位|くらい}から うってね')}</div>` : '');
 }
 function questionHtml(unit, p, mode, values = {}, active = null) {
   if (unit.layout === 'hissan') return hissanHtml(p, mode, values.v ?? '');
@@ -1426,6 +1428,10 @@ function doCheck() {
   const res = (unit.check || type.check)(it.p.ans, session.input, it.p);
   if (res.empty) { setFeedback('hint', 'こたえを いれてね'); return; }
   if (res.soft) { setFeedback('hint', `💡 ${res.hint}`); return; }   // まちがいには しない
+  // 筆算を 一の位から 打った（83 を 3→8 の じゅんで 38）：まちがいには しないで 打ち方を 知らせる
+  if (!res.ok && unit.layout === 'hissan' && [...(session.input.v || '')].reverse().join('') === String(it.p.ans)) {
+    setFeedback('hint', '💡 {大|おお}きい {位|くらい}から うってね'); return;
+  }
   if (res.ok) {
     it.status = it.tries === 0 ? 'ok' : 'retry';
     session.state = 'correct';

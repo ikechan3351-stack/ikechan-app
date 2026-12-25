@@ -196,6 +196,8 @@
   let target = null;       // { x, y, a, f, s }（x, y は px）
   let mv = null;           // 動かす図形 { x, y, a, f, s }
   let cleared = false;
+  let playId = 0;          // ステージを読みこむたびに変える（前のステージの動きを止めるため）
+  let flipping = false;    // 裏返している途中
 
   // ---- 方眼 ----
   (() => {
@@ -278,6 +280,7 @@
     });
   }
   function load(m, i) {
+    playId++; flipping = false; pointers.clear(); gesture = null;
     mode = m; idx = i;
     const S = STAGES[m][i];
     const c = centroidOf(S.pts);
@@ -301,7 +304,7 @@
 
   // ---- 判定 ----
   function judge() {
-    if (cleared) return;
+    if (cleared || flipping) return;
     const a = place(mv), b = place(target);
     const maxErr = Math.max(...a.map((p, i) => dist(p, b[i])));
     if (maxErr <= TOL) { clear(); return; }
@@ -319,6 +322,7 @@
   }
 
   function clear() {
+    const id = playId;
     cleared = true;
     done[mode].add(idx);
     $('hint').textContent = '';
@@ -328,6 +332,7 @@
     let d = ((to.a - from.a) % 360 + 540) % 360 - 180;
     const t0 = performance.now();
     (function step(t) {
+      if (id !== playId) return;
       const k = Math.min(1, (t - t0) / 300), e = 1 - (1 - k) ** 3;
       mv = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, a: from.a + d * e, f: to.f, s: from.s + (to.s - from.s) * e };
       render();
@@ -407,14 +412,16 @@
   $('rotL').addEventListener('click', () => { if (!cleared) { mv.a -= 15; render(); } });
   $('rotR').addEventListener('click', () => { if (!cleared) { mv.a += 15; render(); } });
   $('flipBtn').addEventListener('click', () => {
-    if (cleared) return;
+    if (cleared || flipping) return;
+    const id = playId; flipping = true;
     // 裏返す動き：横につぶれて、もどる
     const f0 = mv.f, t0 = performance.now(), s = mv.s;
     (function step(t) {
+      if (id !== playId) return;
       const k = Math.min(1, (t - t0) / 360);
       const w = Math.abs(Math.cos(k * Math.PI));
       shapeFlipView(k < 0.5 ? f0 : !f0, w);
-      if (k < 1) requestAnimationFrame(step); else { mv.f = !f0; render(); }
+      if (k < 1) requestAnimationFrame(step); else { flipping = false; mv.f = !f0; render(); }
     })(t0);
     function shapeFlipView(f, w) {
       const saved = shape;

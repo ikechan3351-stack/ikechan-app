@@ -462,7 +462,7 @@ function areaSVG(o) {
     g += pill(OX + XL + H / 2, OY + XL / 2, (pos ? '' : MINUS) + o.hS + XI, o.hS.length + 2) + pill(OX + XL / 2, OY + XL + H / 2 + (H < 30 ? 22 : 0), (pos ? '' : MINUS) + o.hS + XI, o.hS.length + 2);
   } else if (o.t == null) {
     g += hBr(OX, OX + XL, OY - 12, XI) + vBr(OY, OY + XL, OX - 12, XI);
-    g += hBr(OX + XL + GAP, OX + XL + GAP + B * U, OY - 12, (pos ? '' : MINUS) + B + XI + '（' + XI + ' の棒 ' + B + ' 本）', pos ? null : '#1565c0');
+    g += hBr(OX + XL + GAP, OX + XL + GAP + B * U, OY - 12, (pos ? '' : MINUS) + (B === 1 ? '' : B) + XI + '（' + XI + ' の棒 ' + B + ' 本）', pos ? null : '#1565c0');
   }
   // 欠けた角
   const cx0 = OX + XL, cy0 = OY + XL;
@@ -753,7 +753,7 @@ function render13() {
   const p = P13(), b = p.b, h = halfOf(b), want = h.mul(h);
   $('#boardTitle').innerHTML = '🟫 面積図：' + mr(polyF([[1, 'x^2'], [b, 'x']]));
   $('#board').innerHTML = areaSVG(p13Opts(p));
-  $('#boardSub').innerHTML = b < 0 ? '<p class="note">b が負なので、x の棒は青い点線（−x）。右の帯・下の帯は −' + h.abs() + 'x、欠けた角は (−' + h.abs() + ')×(−' + h.abs() + ')＝＋' + want + ' でオレンジ（正）。</p>' : '';
+  $('#boardSub').innerHTML = b < 0 ? '<p class="note">b が負なので、x の棒は青い点線（−x）。右の帯・下の帯は −' + (h.abs().equals(1) ? '' : h.isInteger() ? h.abs() : '(' + h.abs() + ')') + 'x、欠けた角は (−' + h.abs() + ')×(−' + h.abs() + ')＝＋' + want + ' でオレンジ（正）。</p>' : '';
   const corner = $('#board .corner');
   if (corner && st.part === 1) corner.addEventListener('click', () => { if (st.busy) return; pushHist(); p.count++; sndTap(); render13Count(); });
   // 式の変化
@@ -978,22 +978,24 @@ function updateTeacher() {
 async function auto() {
   if (st.auto) { st.auto = false; return; }
   st.auto = true; $('#autoBtn').textContent = '■ とめる';
+  const part = st.part, on = () => st.auto && st.part === part;   // タブがかわったら止める
   try {
-    for (let guard = 0; guard < 20 && st.auto; guard++) {
+    for (let guard = 0; guard < 20 && on(); guard++) {
       if (st.part === 1 || st.part === 3) {
         const p = P13();
         if (p.stage < 3) { await p13Next(); await sleep(900); continue; }
         if (p.stage === 3) {
           const h = halfOf(p.b), want = h.mul(h);
-          if (st.part === 1) { for (let i = p.count; i < want.n && st.auto; i++) { p.count = i + 1; sndTap(); render13Count(); await sleep(260); } }
+          if (st.part === 1) { for (let i = p.count; i < want.n && on(); i++) { p.count = i + 1; sndTap(); render13Count(); await sleep(260); } }
           else { $('#fIn').value = want.toString(); await sleep(700); }
-          await sleep(500); judgeCorner(want); break;
+          await sleep(500); if (on() && p === P13()) judgeCorner(want); break;
         }
         break;
       }
       const done = st.part === 2 ? st.p2.done : st.p4.ph >= 6;
       if (done) break;
       await sleep(900);
+      if (!on() || (part === 2 ? st.p2.done : st.p4.ph >= 6)) break;
       if (st.quiz) { st.quiz.choices.find(c => c.ok).btn.click(); }
       else st.cards.cards.find(c => c.ok).btn.click();
       await sleep(900);

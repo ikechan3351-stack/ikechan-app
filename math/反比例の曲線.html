@@ -331,7 +331,11 @@
   function wireAsk(onGo) {
     document.querySelectorAll('#ask .key').forEach(b => b.addEventListener('click', () => press(b.dataset.k)));
     const go = document.querySelector('#ask .go');
-    if (go) go.addEventListener('click', onGo);
+    if (go) go.addEventListener('click', () => {
+      // 正解すると同じ場所のボタンの役目がかわるので、2度押しで説明をとばさないようにする
+      if (Date.now() - (st.goAt || 0) < 500) return;
+      st.goAt = Date.now(); onGo();
+    });
     st.onGo = onGo;
     paintBox();
   }
@@ -423,14 +427,19 @@
     $('formNote').innerHTML = `比例定数 a ＝ ${P.a}。<b>x × y ＝ ${P.a}</b>（積が一定）。`;
     // 操作
     let c = '';
-    if (P.phase === 'curve') {
-      c = `<div class="slider-row">点の結び方 <input type="range" id="stepR" min="0" max="5" step="1" value="${P.step}" aria-label="点の結び方"><span class="val">${step.label}</span></div>
+    // すでに出ているときは作り直さず、値だけ合わせる（作り直すと、スライダーがドラッグのとちゅうで止まってしまう）
+    const had = P.phase === 'curve' && $('stepR');
+    if (had) {
+      $('stepR').value = P.step; $('stepLab').textContent = step.label; $('optNeg').checked = P.neg;
+      if (document.activeElement !== $('stepN')) $('stepN').value = step.s || '';
+    } else if (P.phase === 'curve') {
+      c = `<div class="slider-row">点の結び方 <input type="range" id="stepR" min="0" max="5" step="1" value="${P.step}" aria-label="点の結び方"><span class="val" id="stepLab">${step.label}</span></div>
         <div class="slider-row">きざみ <input type="number" id="stepN" min="0.05" max="1" step="0.05" value="${step.s || ''}" placeholder="—" aria-label="x のきざみ（数）"></div>
         <div class="tools"><button class="op-btn" id="btnNear0">🔍 x を 0 に近づける</button><button class="op-btn" id="btnFar">🔍 x を大きくする</button>
         <label class="opt-check"><input type="checkbox" id="optNeg"${P.neg ? ' checked' : ''}> x が負のときも</label></div>`;
     }
-    $('ctrl').innerHTML = c;
-    if (P.phase === 'curve') {
+    if (!had) $('ctrl').innerHTML = c;
+    if (P.phase === 'curve' && !had) {
       $('stepR').addEventListener('input', e => { pushHist(); st.P.step = +e.target.value; render(); });
       $('stepN').addEventListener('change', e => {
         // 数で入れたきざみに近い段階にする（0.05〜1）。なければ、そのきざみをそのまま使う
@@ -668,7 +677,7 @@
     // 問題：x が k 倍になると、反比例の y は？
     if (P.phase === 'ask') {
       const k = P.q.k;
-      const ch = shuffle([['inv', `1/${k} 倍`], ['same', `${k} 倍`], ['sub', `${k} へる`], ['keep', 'かわらない']]);
+      const ch = P.q.ch = P.q.ch || shuffle([['inv', `1/${k} 倍`], ['same', `${k} 倍`], ['sub', `${k} へる`], ['keep', 'かわらない']]);
       $('ask').innerHTML = `<div class="ask-q">反比例で、x が <b>${k} 倍</b>になると、y は？</div><div class="choice-btns">` +
         ch.map(([c, t]) => `<button class="op-btn${P.wrong.includes(c) ? ' ng' : ''}" data-c="${c}">${t}</button>`).join('') + '</div>';
       document.querySelectorAll('#ask [data-c]').forEach(b => b.addEventListener('click', () => ans3(b.dataset.c)));

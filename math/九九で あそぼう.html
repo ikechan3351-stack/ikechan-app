@@ -248,7 +248,8 @@
   @media (max-width: 860px) {
     .tbl-layout { flex-direction: column; align-items: center; }
     .side { max-width: none; width: 100%; }
-    .kgrid { width: min(100%, 640px); }
+    .kgrid-box { width: 100%; }
+    .kgrid { width: min(100%, 640px, max(300px, calc(100vh - 60px))); }
   }
   @media (max-width: 640px) {
     body { padding: 8px 10px 20px; }
@@ -550,7 +551,7 @@ const state = {
     sel: null, input: '', lock: false, show: null, timer: null,
   },
   pair: { dans: [2, 3, 4, 5], n: 6, cards: [], open: [], matched: new Set(), turns: 0, lock: false, timer: null, say: null },
-  teacher: { dans: [2, 3, 4, 5], order: 'bara', qs: [], qi: 0, hide: true, revealed: false, array: false },
+  teacher: { dans: [2, 3, 4, 5], order: 'bara', qs: [], from: 0, more: false, qi: 0, hide: true, revealed: false, array: false },
 };
 
 /* =========================================================
@@ -1358,10 +1359,14 @@ function finishWeak(time) {
 }
 
 /* ----- 7-7. 先生モード（電子黒板に 大きく 出す） ----- */
-function newTeacherSet() {
+function newTeacherSet(more) {
   const T = state.teacher;
   T.dans = keepAllowed(T.dans);
-  T.qs = makeQuestions(T.dans, T.order).slice(0, settings.tcount);
+  const all = makeQuestions(T.dans, T.order);
+  // 上がり・下がりは、つぎの セットで つづきから 出す（うしろの だんも 出るように）
+  T.from = more && T.order !== 'bara' && T.from + settings.tcount < all.length ? T.from + settings.tcount : 0;
+  T.qs = all.slice(T.from, T.from + settings.tcount);
+  T.more = T.order !== 'bara' && T.from + settings.tcount < all.length;
   T.qi = 0; T.revealed = false;
 }
 function renderTeacher() {
@@ -1386,7 +1391,7 @@ function renderTeacher() {
       <div class="btn-row">
         <button class="act-btn sub big" id="tcPrev" ${T.qi === 0 ? 'disabled' : ''}>◀ まえ</button>
         ${open ? '' : `<button class="act-btn big" id="tcShow">👀 ${KOTAE}</button>`}
-        <button class="act-btn big" id="tcNext">${T.qi === T.qs.length - 1 ? '🔄 はじめから' : 'つぎ ▶'}</button>
+        <button class="act-btn big" id="tcNext">${T.qi < T.qs.length - 1 ? 'つぎ ▶' : T.more ? 'つづきへ ▶' : '🔄 はじめから'}</button>
       </div>
       <small>キーボード：← → で まえ・つぎ　スペースで ${KOTAE}</small>
     </div>`;
@@ -1401,7 +1406,7 @@ function renderTeacher() {
 }
 function teacherGo(d) {
   const T = state.teacher;
-  if (d > 0 && T.qi === T.qs.length - 1) newTeacherSet();   // さいごの つぎは あたらしい セット
+  if (d > 0 && T.qi === T.qs.length - 1) newTeacherSet(true);   // さいごの つぎは あたらしい セット
   else { const i = T.qi + d; if (i < 0 || i >= T.qs.length) return; T.qi = i; T.revealed = false; }
   sfx.tap(); renderTeacher();
 }

@@ -508,6 +508,8 @@ function circleNext() {
 async function sieveStep() {
   if (S.busy && !S.autoAll) return;
   snap();
+  // 「自分でタップ」のとちゅうで ボタンに切りかえたとき：いまの素数の倍数を消しきってから つぎへ（4 などに ○ がつかないように）
+  if (S.cur) multiplesLeft(S.cur).forEach(m => cross(m, S.cur));
   const p = circleNext();
   drawCount();
   if (p <= 0) return;
@@ -524,11 +526,12 @@ async function sieveStep() {
   drawCount();
   sMsg(`<b>${p}</b> は素数（○）。${p} の倍数（${p * 2}, ${p * 3}, ${p * 4} …）を消していくよ。`);
   for (const m of all) {
-    if ((S.stop && !S.autoAll) || gen !== S.gen) return;
+    if (gen !== S.gen) return;
     const c = cellEl(m);
     c.classList.add('hit');
     cross(m, p);
-    await sleep(SP_MS[S.sp]);
+    if (!own || !S.stop) await sleep(SP_MS[S.sp]);   // 1回分のとちゅうで「とめる」を押したら、のこりをすぐに消して終わる
+    if (gen !== S.gen) return;
     c.classList.remove('hit');
   }
   if (own) S.busy = false;
@@ -729,15 +732,19 @@ function drawResult() {
     return;
   }
   // 選択肢：正しい形・「個数をかけた」形・指数を取りちがえた形
+  //   （2² ＝ 2×2 のように、まちがいの形でも値が同じになってしまうものは入れない）
   const ch = [{ t: pow, ok: true }];
-  ch.push({ t: f.map(([p, e]) => (e > 1 ? '(' + p + '×' + e + ')' : '' + p)).join('×'), trip: 'powmul' });
   const es = f.map(([, e]) => e);
-  if (f.length >= 2 && new Set(es).size > 1) {
-    const rev = es.slice().reverse();
-    ch.push({ t: f.map(([p], i) => (rev[i] > 1 ? p + '^' + rev[i] : '' + p)).join('×'), trip: 'powswap' });
-  } else {
-    ch.push({ t: f.map(([p, e]) => (e > 1 ? e + '^' + p : '' + p)).join('×'), trip: 'powswap' });
-  }
+  const addCh = (list, trip) => {      // list：[もとの数, 指数] のならび
+    const t = list.map(([p, e]) => (e > 1 ? (trip === 'powmul' ? '(' + p + '×' + e + ')' : p + '^' + e) : '' + p)).join('×');
+    const val = list.reduce((s, [p, e]) => s * (trip === 'powmul' ? p * e : Math.pow(p, e)), 1);
+    if (ch.length < 3 && val !== T.n && !ch.some(c => c.t === t)) ch.push({ t, trip });
+  };
+  addCh(f, 'powmul');
+  addCh(f.map(([p], i) => [p, es[es.length - 1 - i]]), 'powswap');
+  addCh(f.map(([p, e]) => (e > 1 ? [e, p] : [p, 1])), 'powswap');
+  addCh(f.map(([p], i) => [p, es[(i + 1) % es.length]]), 'powswap');
+  addCh(f.map(([p, e]) => [p, e > 1 ? e + 1 : 1]), 'powswap');
   ch.sort(() => Math.random() - 0.5);
   T.choices = ch;
   box.innerHTML = h + `<div style="margin-top:6px;font-weight:900">累乗を使ってまとめると？</div>
@@ -752,7 +759,7 @@ function drawResult() {
         return;
       }
       b.classList.add('wrong');
-      const [p, e] = f.find(([, e]) => e > 1);
+      const [p, e] = f.find(([p, e]) => e > 1 && p * e !== Math.pow(p, e)) || f.find(([, e]) => e > 1);
       if (c.trip === 'powmul') showTrip($('#tTrip'), 'powmul', `${p} が ${e} こ → ${Array(e).fill(p).join('×')} ＝ ${p}<sup>${e}</sup>（${Math.pow(p, e)}）。${p}×${e}（＝${p * e}）ではないよ。指数は「同じ数をかける個数」。`);
       else showTrip($('#tTrip'), 'powswap', `指数は「その素数を何こかけたか」。${f.map(([q, k]) => `${q} は ${k}こ`).join('、')} だよ。小さく右上に書くのが個数。`);
     };

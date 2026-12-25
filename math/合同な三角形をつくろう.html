@@ -48,7 +48,8 @@
   .main { display: flex; gap: 12px; align-items: stretch; }
   @media (max-width: 800px) { .main { flex-direction: column; } }
   .board-wrap { flex: 1; background: #5cb3e6; border-radius: 14px; padding: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); overflow-x: auto; }
-  svg#board { width: 100%; min-width: 660px; height: auto; display: block; touch-action: none; border-radius: 8px; }
+  svg#board { width: 100%; min-width: 660px; height: auto; display: block; touch-action: manipulation; border-radius: 8px; }
+  svg#board [data-hit] { touch-action: none; }   /* 部品を つかんだ ときだけ、画面を 動かさない（白い ところは 指で ずらせる） */
 
   .side { width: 200px; flex-shrink: 0; background: #fff; border-radius: 14px; padding: 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); display: flex; flex-direction: column; gap: 10px; }
   @media (max-width: 800px) { .side { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; } }
@@ -731,7 +732,7 @@
     }
 
     svg.innerHTML = out;
-    svg.querySelectorAll('[data-hit]').forEach(e => e.addEventListener('pointerdown', onDown));
+    svg.querySelectorAll('[data-hit]').forEach(e => { e.addEventListener('pointerdown', onDown); e.addEventListener('touchstart', (ev) => ev.preventDefault(), { passive: false }); });
     updateCheck();
     updateButtons();
     updateVerdict(ovNow);
@@ -756,10 +757,10 @@
   // ===== ドラッグ =====
   let drag = null;
   // さわった指だけを追う：ドラッグ中は、2本目の指や手のひらの動きを無視する
-  let dragPid = null;
+  let dragPid = null, dragType = '';
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary)) e.stopImmediatePropagation();
-    else if (type === 'pointerdown') dragPid = e.pointerId;
+    if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary && e.pointerType === dragType)) e.stopImmediatePropagation();   // ペンのときの 手のひらでは かわらない
+    else if (type === 'pointerdown') { dragPid = e.pointerId; dragType = e.pointerType; }
   }, true);
   let downSnap = null;             // おした ときの ようす（「ひとつ もどす」用）
   function svgPt(ev) {
@@ -1596,12 +1597,16 @@
     if (k === 'same') {
       // にた もんだい（ura）は かならず うら返し
       const kind = slot.similar === 'ura' ? 'flip' : ['flip', 'rot', 'big', 'other'][rnd(0, 3)];
-      const base = genShape(Math.random() < 0.5 ? 'tri' : 'quad', 0.85);
-      let Q;
-      if (kind === 'other') { const b2 = base.map((p, i) => (i === 0 ? { x: p.x + MC * 0.9, y: p.y - MC * 0.6 } : p)); Q = transformed(b2, false, th); }
-      else Q = transformed(base, kind === 'flip', th, kind === 'big' ? 1.3 : 1);
+      const type = Math.random() < 0.5 ? 'tri' : 'quad', fits = (P) => P.every((p) => p.y > 40 && p.y < 400 && p.x > 545 && p.x < 955);
+      let base, Q;
+      for (let t = 0; t < 200; t++) {   // 右の 図が わくから はみ出さない 形に する
+        base = genShape(type, 0.85);
+        if (kind === 'other') { const b2 = base.map((p, i) => (i === 0 ? { x: p.x + MC * 0.9, y: p.y - MC * 0.6 } : p)); Q = transformed(b2, false, th); }
+        else Q = transformed(base, kind === 'flip', th, kind === 'big' ? 1.3 : 1);
+        if (fits(placeAt(Q, 750, 220))) break;
+      }
       const yes = kind === 'flip' || kind === 'rot';
-      return { kind: k, key: 's' + kind + base.length, L: placeAt(base, 250, 220), Rt: placeAt(Q, 750, 220), lead: `左と 右の 2つの ${R('図形', 'ずけい')}は ${GOUDOU}ですか？`, choices: [{ t: `${GOUDOU}`, ok: yes, trip: null }, { t: `${GOUDOU}で ない`, ok: !yes, trip: kind === 'flip' ? 'ura' : null }], showLen: kind === 'big' || kind === 'other', why: yes ? `回したり${kind === 'flip' ? ' うら返したり' : ''} すると ぴったり ${KASA}なるので ${GOUDOU}` : kind === 'big' ? `形は 同じでも 大きさが ちがうので ${GOUDOU}で ない` : `${R('辺', 'へん')}の 長さが ちがうので ${GOUDOU}で ない` };
+      return { kind: k, key: 's' + kind + base.length, L: placeAt(base, 250, 220), Rt: placeAt(Q, 750, 220), lead: `左と 右の 2つの ${R('図形', 'ずけい')}は ${GOUDOU}ですか？`, choices: [{ t: `${GOUDOU}`, ok: yes, trip: null }, { t: `${GOUDOU}で ない`, ok: !yes, trip: kind === 'flip' ? 'ura' : null }], showLen: true, why: yes ? `回したり${kind === 'flip' ? ' うら返したり' : ''} すると ぴったり ${KASA}なるので ${GOUDOU}` : kind === 'big' ? `形は 同じでも 大きさが ちがうので ${GOUDOU}で ない` : `${R('辺', 'へん')}の 長さが ちがうので ${GOUDOU}で ない` };
     }
     if (k === 'corr' || k === 'value') {
       const base = genShape(Math.random() < 0.5 ? 'tri' : 'quad', 0.85), n = base.length, flip = Math.random() < 0.5;

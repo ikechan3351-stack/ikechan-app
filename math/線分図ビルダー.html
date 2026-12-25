@@ -823,6 +823,7 @@
 
   function newProblem(type, opt) {
     opt = opt || {};
+    st.autoStop = true;
     st.type = type;
     let fit = opt.fit;
     if (fit === undefined) {
@@ -938,10 +939,10 @@
      ===================================================================== */
   let drag = null;
   // さわった指だけを追う：ドラッグ中は、2本目の指や手のひらの動きを無視する
-  let dragPid = null;
+  let dragPid = null, dragKind = '';
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary)) e.stopImmediatePropagation();
-    else if (type === 'pointerdown') dragPid = e.pointerId;
+    if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary && e.pointerType === dragKind)) e.stopImmediatePropagation();
+    else if (type === 'pointerdown') { dragPid = e.pointerId; dragKind = e.pointerType; }
   }, true);
   const KIND_NAME = { plus: '＋ たす棒', minus: '− ひく棒', tick: '目もり', label: 'ふきだし' };
   function canBuild() {
@@ -1372,7 +1373,9 @@
     $('tTotal').textContent = 'この端末のつまずきの合計：' + (tot || 'なし');
   }
   async function autoBuild() {
+    // 途中で問題をかえた・もう一度押したときは、前の自動の操作を止める
     st.autoStop = false;
+    const run = st.run = (st.run || 0) + 1;
     if (!st.xKey) { st.xKey = st.prob.cands[0].key; st.stage = 'build'; }
     pushUndo();
     st.rows = { top: [], bot: [] }; st.eq = null; st.sameView = null; st.stage = 'build'; st.solvedOK = false; st.judged = null;
@@ -1380,8 +1383,8 @@
     const c = cand();
     for (const name of ['top', 'bot']) {
       for (const b of c[name]) {
-        if (st.autoStop) return false;
         await sleep(650);
+        if (st.autoStop || run !== st.run) return false;
         st.rows[name].push(Object.assign({ id: st.nextId++ }, b)); sndPut(); renderAll();
       }
     }
@@ -1389,10 +1392,11 @@
   }
   async function autoAll() {
     if (!(await autoBuild())) return;
-    await sleep(800); if (st.autoStop) return; doSame();
-    await sleep(1200); if (st.autoStop) return;
+    const run = st.run, off = () => st.autoStop || run !== st.run;
+    await sleep(800); if (off()) return; doSame();
+    await sleep(1200); if (off()) return;
     $('xInput').value = cand().val.toString(); st.showSteps = true; renderSteps(); doSolve();
-    await sleep(1500); if (st.autoStop) return;
+    await sleep(1500); if (off()) return;
     doJudge([...fitReasons(st.prob)][0]);
   }
   function setupTeacher() {

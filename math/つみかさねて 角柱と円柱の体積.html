@@ -103,6 +103,8 @@
 
   /* 左：底面を えらぶ */
   .shapes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .net-shapes { grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
+  @media (max-width: 600px) { .net-shapes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .shape-btn { min-height: 56px; border-radius: 14px; border: 3px solid var(--soft); background: #fff; font-weight: 900; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 2px 6px; touch-action: manipulation; }
   .shape-btn svg { width: 30px; height: 30px; flex: none; }
   .shape-btn.active { border-color: var(--cb); background: #fff3e0; }
@@ -906,12 +908,12 @@ const setHTML = (sel, html) => { const el = $(sel); if (el) el.innerHTML = html;
 
 // 底面を 上から 見た 図（SVG）。o.diam：円を 直径で 示す、o.both：半径も
 function baseSVG(B, o = {}) {
-  const b = B.bb, pad = 1.6, W = b.x1 - b.x0 + pad * 2, Hh = b.y1 - b.y0 + pad * 2;
+  const b = B.bb, pad = 1.6, padX = Math.max(2.8, (b.x1 - b.x0) * 0.6, (b.y1 - b.y0) * 0.42), W = b.x1 - b.x0 + padX * 2, Hh = b.y1 - b.y0 + pad * 2;
   const s = 220 / Math.max(W, Hh, 6);
-  const X = (u) => (u - b.x0 + pad) * s, Y = (v) => (b.y1 + pad - v) * s;   // 上が おく
+  const X = (u) => (u - b.x0 + padX) * s, Y = (v) => (b.y1 + pad - v) * s;   // 上が おく
   const pts = B.outline.map(([u, v]) => `${X(u).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
   let grid = '';
-  for (let u = Math.ceil(b.x0 - pad); u <= b.x1 + pad; u++) grid += `<line x1="${X(u)}" y1="0" x2="${X(u)}" y2="${Hh * s}"/>`;
+  for (let u = Math.ceil(b.x0 - padX); u <= b.x1 + padX; u++) grid += `<line x1="${X(u)}" y1="0" x2="${X(u)}" y2="${Hh * s}"/>`;
   for (let v = Math.ceil(b.y0 - pad); v <= b.y1 + pad; v++) grid += `<line x1="0" y1="${Y(v)}" x2="${W * s}" y2="${Y(v)}"/>`;
   const dm = B.dm;
   const txt = (x, y, t, c, anchor = 'middle') => `<text x="${x}" y="${y}" fill="${c}" text-anchor="${anchor}" dominant-baseline="middle" stroke="#fffaf2" stroke-width="4" paint-order="stroke">${t}</text>`;
@@ -1568,7 +1570,7 @@ function netPerimHTML(B) {
 }
 function netTop() {
   const chips = Object.entries(NET_SOLIDS).map(([k, s]) => `<button class="shape-btn ${k === N.solid ? 'active' : ''}" data-act="nSolid" data-v="${k}">${shapeIcon(s.icon)}${s.label}</button>`).join('');
-  return `<div class="shapes" style="grid-template-columns:repeat(4,minmax(0,1fr));width:100%">${chips}</div>`;
+  return `<div class="shapes net-shapes">${chips}</div>`;
 }
 function netBottom() {
   return `<button class="act-btn b-main" data-act="nOpen" ${N.busy ? 'disabled' : ''}>${N.t > 0.5 ? `◀ とじる` : `▶ ひらく`}</button>
@@ -1801,13 +1803,14 @@ ACTS.key = (b) => {
 };
 // ① 直方体を 見直そう
 ACTS.c1add = (b) => c1Add(b.dataset.v === '1' ? 'one' : b.dataset.v);
-ACTS.c1reset = () => { C1.n = 0; C1.slab = false; sfx.take(); say(`1cm³の ${RIPPOU}を 1${DAN} ならべよう`); render(); };
+ACTS.c1reset = () => { if (C1.busy) return; C1.n = 0; C1.slab = false; sfx.take(); say(`1cm³の ${RIPPOU}を 1${DAN} ならべよう`); render(); };
 ACTS.c1slab = () => {
   C1.slab = !C1.slab; sfx.tap();
   if (C1.slab) say(`${C1.D * C1.W}この ${RIPPOU}を 1まいの ${ITA}（${TAKA} 1cm）に すると、${TAISEKI}は ${TEIMENSEKI}と ${ONA}じ ${C1.D * C1.W}cm³`, 'good');
   render();
 };
 ACTS.c1dim = (b) => {
+  if (C1.busy) return;   // 立方体が 落ちて いる とちゅうは まつ
   const k = b.dataset.k;
   C1[k] = clamp(C1[k] + Number(b.dataset.v), 1, 6);
   C1.n = 0; C1.slab = false;
@@ -1968,9 +1971,11 @@ function qzLoad(){
 // 見取図（ななめから 見た 形）。底面の 点（x：よこ、z：おく）を 高さ H だけ 上に のばす
 function qzFigSVG(){
   const q = QZ.q, s = 26, O = [70, 250];
-  const P2 = (x, y, z) => [O[0] + (x + z * 0.55) * s, O[1] - (y + z * 0.38) * s];
+  let minY = 230;   // 図の いちばん 上（ここに 合わせて わくの 高さを きめるので、長さの 字が 切れない）
+  const up = (y) => { minY = Math.min(minY, y); };
+  const P2 = (x, y, z) => { const p = [O[0] + (x + z * 0.55) * s, O[1] - (y + z * 0.38) * s]; up(p[1]); return p; };
   const pl = (pts) => pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ');
-  const T = (p, t, col = '#37474f', anc = 'middle') => `<text x="${p[0].toFixed(1)}" y="${p[1].toFixed(1)}" font-size="18" font-weight="900" fill="${col}" text-anchor="${anc}" stroke="#fff" stroke-width="4" paint-order="stroke">${t}</text>`;
+  const T = (p, t, col = '#37474f', anc = 'middle') => up(p[1] - 18) || `<text x="${p[0].toFixed(1)}" y="${p[1].toFixed(1)}" font-size="18" font-weight="900" fill="${col}" text-anchor="${anc}" stroke="#fff" stroke-width="4" paint-order="stroke">${t}</text>`;
   let h = '';
   const prism = (base, H, lbl) => {
     const bot = base.map(([x, z]) => P2(x, 0, z)), top = base.map(([x, z]) => P2(x, H, z));
@@ -1998,7 +2003,7 @@ function qzFigSVG(){
     h += `<polygon points="${pl(front)}" fill="rgba(255,193,7,0.18)" stroke="#37474f" stroke-width="3"/>`;
     h += T(Q2(q.a / 2, -0.8, 0), `${q.a}cm`, '#1565c0') + T(Q2(-0.4, q.b / 2, 0), `${q.b}cm`, '#1565c0', 'end') + T(Q2(q.a + 0.3, -0.5, q.L / 2), `${q.L}cm`, '#455a64', 'start');
   }
-  return `<svg class="qsvg" viewBox="0 0 560 300" aria-label="見取図">${h}</svg>`;
+  return `<svg class="qsvg" viewBox="0 ${Math.floor(minY - 12)} 560 ${300 - Math.floor(minY - 12)}" aria-label="見取図">${h}</svg>`;
 }
 const TAKA_P = '高さ', CHOKKEI_P = '直径';
 function renderQuiz(){

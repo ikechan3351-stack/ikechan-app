@@ -295,6 +295,12 @@
     gokakukei:       { name: 'ごかくけい', svg: poly(regPoly(100, 106, 64, 5, -90)) },
     rokkakukei:      { name: 'ろっかくけい', svg: poly(regPoly(100, 102, 64, 6, -90)) }
   };
+  // その名前で「正しい」と言えてしまう ほかの形(例:正方形は ひし形・長方形でもある)
+  const SHAPE_NG = {
+    nitouhen: ['seisankaku'], chouhoukei: ['seihoukei'], hishigata: ['seihoukei'],
+    heikoushihenkei: ['seihoukei', 'chouhoukei', 'hishigata'],
+    daikei: ['seihoukei', 'chouhoukei', 'hishigata', 'heikoushihenkei']
+  };
   const SHAPE_GROUPS = {
     basic: ['maru', 'sankaku', 'shikaku'],
     detail: ['en', 'seihoukei', 'chouhoukei', 'seisankaku', 'nitouhen', 'chokkakusankaku', 'hishigata', 'heikoushihenkei', 'daikei', 'gokakukei', 'rokkakukei']
@@ -314,7 +320,7 @@
   }
 
   // ===== とけい(アナログ時計 SVG) =====
-  const clockTimeText = (h, m) => m === 0 ? `${h}じ` : `${h}じ${m}ふん`;
+  const clockTimeText = (h, m) => m === 0 ? `${h}じ` : `${h}じ${m}${[0, 1, 3, 4, 6, 8].includes(m % 10) ? 'ぷん' : 'ふん'}`;
   function clockSVG(h, m) {
     const cx = 100, cy = 100, R = 88;
     let out = `<circle cx="${cx}" cy="${cy}" r="${R}" fill="#fff" stroke="#37474f" stroke-width="5"/>`;
@@ -486,7 +492,9 @@
         const pool = SHAPE_GROUPS[extra] || SHAPE_GROUPS.basic;   // 知らない なかま名なら きほん
         const target = pool[rnd(0, pool.length - 1)];
         const dir = setting === 'mix' ? (Math.random() < 0.5 ? 'shape2name' : 'name2shape') : setting;
-        const others = shuffle(pool.filter(k => k !== target)).slice(0, Math.min(3, pool.length - 1));
+        // 「ひしがた」に 正方形のように、その名前で 正しいと言える形は まぎらわしいので えらぶ形に まぜない
+        const ng = dir === 'name2shape' ? (SHAPE_NG[target] || []) : [];
+        const others = shuffle(pool.filter(k => k !== target && !ng.includes(k))).slice(0, Math.min(3, pool.length - 1));
         const choices = shuffle([target, ...others]);
         return { kind: 'shape', target, dir, choices };
       },
@@ -662,11 +670,12 @@
   }
   function startQuiz() {
     st.qi = 0; st.miss = 0; st.wrong = []; st.playing = true; st.lock = false; st.quizId++;
-    st.startT = Date.now();
+    st.startT = Date.now(); st.timeText = '0:00';
     clearInterval(st.timerId);
     st.timerId = setInterval(() => {
       const s = Math.floor((Date.now() - st.startT) / 1000);
-      if ($('hudTime')) $('hudTime').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      st.timeText = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      if ($('hudTime')) $('hudTime').textContent = st.timeText;
     }, 500);
     updateHud();
     loadQuizQ();
@@ -727,7 +736,7 @@
     $('hud').innerHTML = `
       <span>もんだい <span class="val">${Math.min(st.qi + 1, ROUND)}/${ROUND}</span></span>
       <span>ミス <span class="val">${st.miss}</span></span>
-      <span>タイム <span class="val" id="hudTime">0:00</span></span>
+      <span>タイム <span class="val" id="hudTime">${st.timeText || '0:00'}</span></span>
       ${soundBox()}`;
   }
   function buildKeypad() {
@@ -797,6 +806,7 @@
     st.playing = false;
     clearInterval(st.timerId);
     const sec = Math.floor((Date.now() - st.startT) / 1000);
+    st.timeText = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
     const acc = Math.round(ROUND / (ROUND + st.miss) * 100);
     const stars = st.miss === 0 ? 3 : acc >= 80 ? 2 : 1;
     sndDone();
@@ -821,7 +831,7 @@
     $('overlay').classList.add('hidden');
     if (overlayHandler) { const h = overlayHandler; overlayHandler = null; h(); }
   }
-  $('overlay').addEventListener('pointerdown', fireOverlay);
+  $('overlay').addEventListener('click', (ev) => { if (!ev.target.closest('.review')) fireOverlay(); });
   window.addEventListener('keydown', (ev) => {
     if (st.mode === 'quiz' && ev.key === ' ' && !st.playing && !$('overlay').classList.contains('hidden')) {
       ev.preventDefault(); fireOverlay();

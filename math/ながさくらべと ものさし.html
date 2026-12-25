@@ -79,9 +79,9 @@
     background: linear-gradient(180deg, #f3dcb5 0%, #e9c99a 100%);
     box-shadow: inset 0 -8px 0 rgba(121,85,72,0.2), 0 6px 16px rgba(121,85,72,0.25);
   }
-  #world { display: block; width: 100%; height: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #world { display: block; width: 100%; height: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   .note-size { position: absolute; right: 14px; bottom: 6px; font-size: 0.72rem; color: #8d6e63; pointer-events: none; }
-  #gRuler { cursor: grab; outline: none; }
+  #gRuler { cursor: grab; outline: none; touch-action: none; }
   #gRuler.dragging { cursor: grabbing; }
   #gRuler:focus-visible .rbody { stroke: #ff6f00; stroke-width: 0.8; }
 
@@ -163,13 +163,17 @@
     25%, 80% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
     100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
   }
+  .line-step { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; text-align: center; }
+  .line-step[hidden] { display: none; }
+  .line-step small { grid-column: 1 / -1; font-weight: bold; color: #6d4c41; }
+  .line-step .act-btn { padding: 4px 8px; }
   .pop { animation: pop 0.45s ease-out; }
   @keyframes pop { 0% { opacity: 0; } 100% { opacity: 1; } }
 
   /* ===== そのほかの モードの がめん ===== */
   #paneFree { flex-direction: column; gap: 10px; }
-  #svg2 { display: block; width: 100%; height: auto; max-height: 50vh; touch-action: none; user-select: none; -webkit-user-select: none; }
-  #svg2 [data-obj] { cursor: grab; }
+  #svg2 { display: block; width: 100%; height: auto; max-height: 50vh; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  #svg2 [data-obj] { cursor: grab; touch-action: none; }
   .subrow { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
   .subrow:empty { display: none; }
   .choices { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
@@ -234,6 +238,15 @@
     .act-btn { min-height: 50px; }
     .kp { min-height: 46px; }
   }
+  /* 横向きタブレット：「こたえる」が 画面の 下に かくれない ように、モードを 1だんに、ボタンを テンキーの よこに おく */
+  @media (min-width: 1000px) and (max-width: 1240px) and (max-height: 820px) {
+    .mode-row { gap: 5px; }
+    .mode-btn { font-size: 0.82rem; padding: 2px 7px; }
+    #paneRuler .controls { flex-wrap: nowrap; }
+    #paneRuler .controls > .btn-col { flex: 1 1 0; min-width: 0; }
+    #paneRuler .controls .act-btn { flex: 1 1 130px; padding: 4px 6px; font-size: 1rem; }
+    #paneRuler .answer { padding: 6px 10px; }
+  }
 </style>
 </head>
 <body>
@@ -283,7 +296,7 @@
         </div>
         <div class="zoom-wrap">
           <svg id="zoom" preserveAspectRatio="xMidYMid meet"></svg>
-          <div class="zoom-veil" id="zoomVeil" hidden>ものさしを くっつけると<br>ここに <ruby>大<rt>おお</rt></ruby>きく <ruby>見<rt>み</rt></ruby>えるよ</div>
+          <div class="zoom-veil" id="zoomVeil" hidden><span>ものさしを くっつけると<br>ここに <ruby>大<rt>おお</rt></ruby>きく <ruby>見<rt>み</rt></ruby>えるよ</span></div>
         </div>
         <div class="legend">
           <div class="lg"><svg viewBox="0 0 34 22"><rect width="34" height="22" fill="#fff8d6"/><line x1="17" y1="0" x2="17" y2="20" stroke="var(--t-cm)" stroke-width="3.4"/></svg><span><b style="color:var(--t-cm)">1cm</b><br>ながい せん</span></div>
@@ -304,6 +317,8 @@
       <div class="btn-col">
         <button class="act-btn b-hint" id="bHint">💡 ヒント</button>
         <button class="act-btn b-reset" id="bRulerBack">↩ ものさしを<br>もどす</button>
+        <div class="line-step" id="lineStep" hidden><small>せんの おわりを うごかす</small>
+          <button class="act-btn b-hint" id="bLineMinus">−1mm</button><button class="act-btn b-hint" id="bLinePlus">＋1mm</button></div>
         <button class="act-btn b-reset" id="bClearLine">🧽 せんを<br>けす</button>
         <button class="act-btn b-done" id="bCheck">✅ こたえる</button>
         <button class="act-btn b-done" id="bDrawDone">✅ できた！</button>
@@ -713,10 +728,11 @@ function toWorld(e, svg = $('#world')) {
 let drag = null;
 $('#gRuler').addEventListener('pointerdown', (e) => {
   if (state.solved || state.mode === 'draw') return;
+  if (drag && !(e.isPrimary && e.pointerType === drag.type)) return;   // 2本目の 指・手のひらでは つかまない
   e.preventDefault();
   const p = toWorld(e);
   // もとの いち（すいつく まえ）からの ずれを おぼえておく
-  drag = { id: e.pointerId, dx: state.ruler.x - p.x, dy: state.ruler.y - p.y };
+  drag = { id: e.pointerId, type: e.pointerType, dx: state.ruler.x - p.x, dy: state.ruler.y - p.y };
   $('#gRuler').classList.add('dragging');
   $('#gRuler').setPointerCapture?.(e.pointerId);
 });
@@ -732,6 +748,9 @@ function endDrag(e) {
   announce();
 }
 window.addEventListener('pointerup', endDrag);
+// うごかす ものの 上から はじめた ときだけ、がめんが いっしょに うごかない ように する
+$('#gRuler').addEventListener('touchstart', (e) => { if (!state.solved) e.preventDefault(); }, { passive: false });
+$('#svg2').addEventListener('touchstart', (e) => { if (e.target.closest('[data-obj]')) e.preventDefault(); }, { passive: false });
 window.addEventListener('pointercancel', endDrag);
 /* キーボード：やじるしで 1mm、Shift＋やじるしで 1cm */
 $('#gRuler').addEventListener('keydown', (e) => {
@@ -829,6 +848,8 @@ function renderMeasure() {
   $('#bHint').hidden = m === 'teacher';
   $('#bRulerBack').hidden = m !== 'measure';
   $('#bClearLine').hidden = m !== 'draw';
+  $('#world').style.touchAction = m === 'draw' ? 'none' : '';   // せんを ひく ときは、なぞっても がめんを うごかさない
+  $('#lineStep').hidden = m !== 'draw' || state.solved;
   $('#bDrawDone').hidden = m !== 'draw' || state.solved;
   $('#bClearLine').disabled = state.solved;
   // こたえの わく
@@ -1018,6 +1039,7 @@ function lineMm(p) {
 }
 $('#world').addEventListener('pointerdown', (e) => {
   if (state.mode !== 'draw' || state.solved) return;
+  if (lineDrag && !(e.isPrimary && e.pointerType === lineDrag.type)) return;   // 2本目の 指・手のひらでは つかまない
   const p = toWorld(e), ry = state.ruler.y;
   if (p.y < ry - 14 || p.y > ry + RULER_H + 2) return;
   e.preventDefault();
@@ -1026,7 +1048,7 @@ $('#world').addEventListener('pointerdown', (e) => {
   if (ln && Math.abs(v - ln.e) <= 3) which = 'e';            // おわりを つまんで なおす
   else if (ln && Math.abs(v - ln.s) <= 3) which = 's';       // はじめを つまんで なおす
   else state.line = { s: v, e: v };                          // あたらしく ひく
-  lineDrag = { id: e.pointerId, which };
+  lineDrag = { id: e.pointerId, type: e.pointerType, which };
   $('#world').setPointerCapture?.(e.pointerId);
   renderMeasure();
 });
@@ -1096,6 +1118,12 @@ function drawDone() {
   renderMeasure();
 }
 $('#bDrawDone').onclick = drawDone;
+/* ゆびでは 1mmを あわせにくいので、ボタンでも なおせる ように する */
+[['#bLineMinus', -1], ['#bLinePlus', 1]].forEach(([id, d]) => { $(id).onclick = () => {
+  if (state.solved) return;
+  if (!state.line) { say('まず せんを ひこう', 'warn'); return; }
+  sfx.tap(); drawKey(d);
+}; });
 $('#bClearLine').onclick = () => { if (state.solved) return; sfx.tap(); state.line = null; state.glow = false; announceDraw(); };
 
 /* =========================================================
@@ -1208,11 +1236,12 @@ function freeKey(e) {
   else if (e.key === 'Enter' && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); fm().act('check'); }
 }
 /* svg2 の ドラッグ（モードの down / move / up に わたす） */
-let freeDrag = null;
+let freeDrag = null, freeType = '';
+$('#svg2').addEventListener('click', () => fm()?.tap?.());   // ならべる：指を はなした ときに 1こ（なぞって がめんを うごかしても ふえない）
 $('#svg2').addEventListener('pointerdown', (e) => {
   const m = fm();
-  if (!m?.down) return;
-  if (m.down(e, toWorld(e, $('#svg2')))) { e.preventDefault(); freeDrag = e.pointerId; $('#svg2').setPointerCapture?.(e.pointerId); }
+  if (!m?.down || (freeDrag !== null && !(e.isPrimary && e.pointerType === freeType))) return;   // 2本目の 指・手のひらでは つかまない
+  if (m.down(e, toWorld(e, $('#svg2')))) { e.preventDefault(); freeDrag = e.pointerId; freeType = e.pointerType; $('#svg2').setPointerCapture?.(e.pointerId); }
 });
 window.addEventListener('pointermove', (e) => { if (freeDrag === e.pointerId) fm()?.move(toWorld(e, $('#svg2'))); });
 const endFree = (e) => { if (freeDrag !== e.pointerId) return; freeDrag = null; fm()?.up(); };
@@ -1262,7 +1291,7 @@ FREE.compare = {
     }
     const a = rnd(48, 70);
     let b = same ? a : clamp(a + rnd(6, 12) * (Math.random() < 0.5 ? 1 : -1), 40, 72);
-    if (!same && b === a) b = a - 8;
+    while (!same && Math.abs(b - a) < 6) b = clamp(a + rnd(6, 12) * (Math.random() < 0.5 ? 1 : -1), 40, 72);   // ちがいが 小さすぎて 見えない もんだいは 出さない
     return { kind: 'tape', LA: a, LB: b };
   },
   load() {
@@ -1480,10 +1509,9 @@ FREE.units = {
     if (G.solved) ctl += `<div class="sum-card">${UNITS[q.u[0]].name}だと <b>${q.counts[0]}こぶん</b>、${UNITS[q.u[1]].name}だと <b>${q.counts[1]}こぶん</b><br>おなじ ${name}なのに、かずが ちがうね！</div><div class="btn-col">${nextBtn()}</div>`;
     $('#ctl2').innerHTML = ctl;
   },
-  down() {   // つくえを タップしても ならべられる
+  tap() {   // つくえを タップしても ならべられる
     const q = G.q;
     if (!G.solved && (this.kind !== 'compare' || q.step <= 1) && !q.ok[q.step]) this.act('add');
-    return false;
   },
   act(a, pv) {
     if (this.kind === 'compare') return this.cAct(a, pv);
