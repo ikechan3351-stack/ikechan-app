@@ -391,7 +391,7 @@ const BOUNDARY_LINES = ["<line x1=\"320.227\" y1=\"361.996\" x2=\"582.351\" y2=\
     const kind = opt.kind || 'jp', G = GEO[kind];
     host.innerHTML = `<svg viewBox="0 0 ${G.W} ${G.H}" xmlns="${NS}" style="aspect-ratio:${G.W} / ${G.H}">
       <g transform="${G.tf}">
-        <g class="lineLayer"></g><g class="prefLayer"></g><g class="riverLayer"></g><g class="markLayer"></g><g class="labelLayer"></g>
+        <g class="lineLayer"></g><g class="prefLayer"></g><g class="riverLayer"></g><g class="markLayer" pointer-events="none"></g><g class="labelLayer"></g>
       </g></svg>`;
     const svg = host.querySelector('svg');
     const m = { svg, kind, G, prefG: {}, riverG: {}, vb: [0, 0, G.W, G.H], sel: null, labels: opt.labels !== false, home: !!opt.home, anim: null };
@@ -416,12 +416,26 @@ const BOUNDARY_LINES = ["<line x1=\"320.227\" y1=\"361.996\" x2=\"582.351\" y2=\
       const g = document.createElementNS(NS, 'g');
       g.setAttribute('class', 'river-g'); g.dataset.id = r.id;
       g.innerHTML = `<path class="hit" d="${r.d}" vector-effect="non-scaling-stroke"/><path class="line" d="${r.d}" vector-effect="non-scaling-stroke"/>`;
-      g.addEventListener('click', () => opt.onPick && opt.onPick(r.id));
+      g.addEventListener('click', (ev) => opt.onPick && opt.onPick(nearestRiver(m, ev) || r.id));
       rl.appendChild(g); m.riverG[r.id] = g;
     }
     m.draw = () => drawOverlay(m);
     m.draw();
     return m;
+  }
+  // おした点にいちばん近い川をえらぶ（川どうしが近いと、おせる範囲が重なるため）
+  function nearestRiver(m, ev) {
+    const layer = m.svg.querySelector('.riverLayer');
+    const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(layer.getScreenCTM().inverse());
+    let best = null, bd = Infinity;
+    for (const r of m.G.list) {
+      if (!r.sample) {
+        const line = m.riverG[r.id].querySelector('.line'), L = line.getTotalLength(), n = Math.max(1, Math.ceil(L / 1.5));
+        r.sample = Array.from({ length: n + 1 }, (_, i) => { const q = line.getPointAtLength(L * i / n); return [q.x, q.y]; });
+      }
+      for (const [x, y] of r.sample) { const d = Math.hypot(x - p.x, y - p.y); if (d < bd) { bd = d; best = r.id; } }
+    }
+    return best;
   }
   // 和歌山県の地図では、田辺市を少し色づけしておく
   const baseFill = (m, n) => m.kind === 'wk' && n === '田辺市' ? '#e6f0d8' : '#f4f1e8';
