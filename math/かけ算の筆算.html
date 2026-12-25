@@ -551,6 +551,13 @@
       const same = (x, y) => x.every((v, i) => v === y[i]);
       const compact = (x) => x.filter(v => v !== null).join('');
 
+      // 上か下の数が まだ入っていないときは、ミスに数えない
+      if (compact(gotT) === '' || compact(gotB) === '') {
+        mk.textContent = 'まだ 入っていない マスが あるよ';
+        mk.className = 'mark ng';
+        return;
+      }
+
       if (same(gotT, expT) && same(gotB, expB)) {
         S.lock = true;
         mk.textContent = `⭕ せいかい！ くらいが そろっているよ`;
@@ -612,6 +619,16 @@
     function checkCalc() {
       if (S.lock) return;
       const q = S.cur, n = S.cols - 1, mk = $(id('Mark'));
+
+      // 数字の数が たりないときは、ミスに数えない（1だんめが合った直後の 2度おしも）
+      const filled = (x) => x.filter(v => v !== null).length;
+      const need = S.multi && S.phase === 'parts'
+        ? S.parts.map((p, r) => ['P' + r, p.cells]) : [['S', rightAlign(q.ans, n)]];
+      if (need.some(([row, exp]) => filled(rowVals(row)) < filled(exp))) {
+        mk.textContent = 'まだ 入っていない マスが あるよ';
+        mk.className = 'mark ng';
+        return;
+      }
 
       // --- ×2けた：まず部分積のだんを見る ---
       if (S.multi && S.phase === 'parts') {
@@ -774,14 +791,16 @@
 <script>
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
-  let finger = null;   // いま動かしている指
+  let finger = null, kind = '';   // いま動かしている指と、その しゅるい（指・ペン・マウス）
+  const kinds = {};
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = kinds[id]; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
+    if (type === 'pointerdown') kinds[e.pointerId] = e.pointerType;
     if (finger === null) return;
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; return; }   // 前の指は もう はなれている
     e.stopImmediatePropagation();
   }, true);
 })();

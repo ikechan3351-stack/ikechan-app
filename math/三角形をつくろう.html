@@ -27,7 +27,10 @@
     flex: 1; background: #5cb3e6; border-radius: 14px; padding: 10px;
     box-shadow: 0 4px 12px rgba(0,0,0,0.15); overflow-x: auto;
   }
-  svg#board { width: 100%; min-width: 640px; height: auto; display: block; touch-action: none; border-radius: 8px; }
+  svg#board { width: 100%; min-width: 640px; height: auto; display: block; touch-action: pan-y; border-radius: 8px; }
+  svg#board [data-hit] { touch-action: none; }
+  /* スマホ：ボード ぜんたいを 画面に おさめる（黄色の ストローも 見えるように） */
+  @media (max-width: 480px) { svg#board { min-width: 0; } }
 
   .side {
     width: 190px; flex-shrink: 0; background: #fff; border-radius: 14px; padding: 14px;
@@ -373,7 +376,11 @@
       fill="rgba(69,90,100,0.35)" stroke="#455a64" stroke-width="1.5"/>`;
   }
 
+  // せまい画面では、指で つかめる ところを 大きくする
+  const hitScale = () => Math.max(1, Math.min(1.9, 640 / (svg.clientWidth || 640)));
+
   function draw() {
+    const hs = hitScale();
     const showLen = $('optLen').checked, showAng = $('optAng').checked, showName = $('optName').checked;
     let out = '';
 
@@ -447,16 +454,21 @@
     for (const s of straws) {
       const A = NP(s.a), B = NP(s.b);
       out += `<line data-hit data-sid="${s.id}" x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}"
-        stroke="transparent" stroke-width="30" stroke-linecap="butt" style="cursor:move"/>`;
+        stroke="transparent" stroke-width="${30 * hs}" stroke-linecap="butt" style="cursor:move"/>`;
     }
     for (const s of straws) {
       const A = NP(s.a), B = NP(s.b);
-      out += `<circle data-hit data-sid="${s.id}" data-end="a" cx="${A.x}" cy="${A.y}" r="17" fill="transparent" style="cursor:grab"/>`;
-      out += `<circle data-hit data-sid="${s.id}" data-end="b" cx="${B.x}" cy="${B.y}" r="17" fill="transparent" style="cursor:grab"/>`;
+      out += `<circle data-hit data-sid="${s.id}" data-end="a" cx="${A.x}" cy="${A.y}" r="${17 * hs}" fill="transparent" style="cursor:grab"/>`;
+      out += `<circle data-hit data-sid="${s.id}" data-end="b" cx="${B.x}" cy="${B.y}" r="${17 * hs}" fill="transparent" style="cursor:grab"/>`;
     }
 
     svg.innerHTML = out;
-    svg.querySelectorAll('[data-hit]').forEach(e => e.addEventListener('pointerdown', onDown));
+    svg.querySelectorAll('[data-hit]').forEach(e => {
+      e.addEventListener('pointerdown', onDown);
+      // ストローの 上だけ 指で うごかす。ほかの ところでは ページが 上下に うごく
+      // （つかむと 絵を かきなおして 部品が 入れかわるので、部品 1つずつに つける）
+      e.addEventListener('touchstart', (ev) => ev.preventDefault(), { passive: false });
+    });
     updateReadout(tris);
   }
 
@@ -510,10 +522,10 @@
   // ===== ドラッグ =====
   let drag = null;
   // さわった指だけを追う：ドラッグ中は、2本目の指や手のひらの動きを無視する
-  let dragPid = null;
+  let dragPid = null, dragType = '';
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary)) e.stopImmediatePropagation();
-    else if (type === 'pointerdown') dragPid = e.pointerId;
+    if (drag && e.pointerId !== dragPid && !(type === 'pointerdown' && e.isPrimary && e.pointerType === dragType)) e.stopImmediatePropagation();
+    else if (type === 'pointerdown') { dragPid = e.pointerId; dragType = e.pointerType; }
   }, true);
   function svgPt(ev) {
     const pt = svg.createSVGPoint();

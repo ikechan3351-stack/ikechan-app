@@ -93,8 +93,9 @@
   .card h3 { margin: 0; font-size: clamp(0.95rem, 2vmin, 1.1rem); color: var(--accent-dark); }
   #board {
     display: block; width: 100%; height: auto; max-height: 74vh;
-    touch-action: none; border-radius: 10px; background: #fff;
+    touch-action: pan-y; border-radius: 10px; background: #fff;
   }
+  #board [data-h]:not([data-h^="c:"]) { touch-action: none; }
   .svgtxt { font-family: inherit; font-weight: 900; }
   .board-note { margin: 0; font-size: 0.85rem; color: #607d8b; text-align: center; }
   .grp { display: flex; flex-direction: column; gap: 6px; border-top: 2px dashed #e0f2f1; padding-top: 8px; }
@@ -909,6 +910,9 @@ async function dots12() {
    13. この 円を かこう
    ========================================================= */
 function startTask() {
+  // とちゅうの アニメを とめて、前の 線が のこらない ように する
+  animToken++;
+  Object.assign(state, { spinning: false, arcing: false, trace: null, lineTrace: null, drag: null });
   const n = settings.qcount, kind = state.taskKind;
   const rads = shuffle([2, 3, 4, 5, 6]), dias = shuffle([4, 6, 8, 10, 12]);
   const list = [];
@@ -1007,6 +1011,9 @@ function makeCopyQ() {
   return null;
 }
 function startCopy() {
+  // とちゅうの アニメを とめて、前の 線が のこらない ように する
+  animToken++;
+  Object.assign(state, { spinning: false, arcing: false, trace: null, lineTrace: null, drag: null });
   state.copy = { n: settings.qcount, idx: 0, q: makeCopyQ(), tries: 0, picked: [], revealed: false, firstOK: 0, done: false, hint: false };
   state.N = { x: 6, y: 13 }; state.r = 2; state.ang = 0;
   say(`あ と い、どちらが ${NAGA}いかな？ コンパスで ${NAGA}さを うつしとって くらべよう。`);
@@ -1093,6 +1100,9 @@ function makeTri(kind, base, side) {
   return { kind, base, side, A, B, C, pts: [A, B, C] };
 }
 function newTri() {
+  // とちゅうの アニメを とめて、前の 線が のこらない ように する
+  animToken++;
+  Object.assign(state, { spinning: false, arcing: false, trace: null, lineTrace: null, drag: null });
   const k = state.triPick;
   state.tri = makeTri(k.kind, k.base, k.side);
   state.shapes = []; state.sel = -1;
@@ -1353,6 +1363,7 @@ function renderBall() {
     }
   }
   $('#ballSvg').innerHTML = s;
+  $('#ballSvg').style.touchAction = B.sub === 'cut' ? '' : 'pan-y';   // 切る 図だけ 指で うごかす
 }
 function ballMsg() {
   const B = state.ball;
@@ -1604,7 +1615,8 @@ function renderSay() {
   $('#say').innerHTML = s ? s.html : '';
 }
 
-function renderBoard() { renderShapes(); renderOver(); renderCompass(); }
+const rulerFree = () => state.tool === 'dots' && state.mode === 'free';   // じょうぎを まわす ときは 紙の どこでも つかめる
+function renderBoard() { board.style.touchAction = rulerFree() ? 'none' : ''; renderShapes(); renderOver(); renderCompass(); }
 function render() {
   document.body.classList.toggle('no-ruby', !settings.ruby);
   $$('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.mode));
@@ -1632,6 +1644,13 @@ function toCm(e) {
 }
 const magnetNear = (p, except) => magnets().find((q) => dist(q, p) < MAG && (!except || dist(q, except) >= RMIN));
 
+// 紙の つかむ もの（はり・えんぴつ・つまみ）の 上だけ 指で うごかせて、ほかの ところでは ページが 上下に うごく。
+// つかむと 絵を かきなおして 部品が 入れかわるので、さわった 部品に じかに つける（capture で 先に よぶ）
+board.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('[data-h]')?.dataset.h || '';
+  if ((h && !h.startsWith('c:')) || rulerFree()) e.target.addEventListener('touchstart', (t) => t.preventDefault(), { passive: false, once: true });
+}, true);
+board.addEventListener('touchstart', () => {}, { passive: false });   // これが ないと、上の preventDefault が まにあわない
 board.addEventListener('pointerdown', (e) => {
   if (state.drag || state.spinning) return;
   const p = toCm(e);
