@@ -71,7 +71,7 @@
   .btn-row .lbl { font-weight: bold; color: #33691e; }
 
   .scene-card { border-radius: 14px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.15); background: #fff; }
-  canvas#cv { width: 100%; height: auto; display: block; touch-action: none; }
+  canvas#cv { width: 100%; height: auto; display: block; touch-action: manipulation; }
 
   .status-row { display: flex; gap: 8px; flex-wrap: wrap; }
   .stat { flex: 1; min-width: 150px; border-radius: 12px; padding: 6px 10px; font-weight: bold; text-align: center; line-height: 1.5; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
@@ -282,6 +282,7 @@
 // （長いことばから先に当てはめます。足りないことばは、ここに足してください）
 // =====================================================================
 const DICT_SRC = [
+  '{体循環|たいじゅんかん}', '{実験中|じっけんちゅう}',
   '{二酸化炭素|にさんかたんそ}', '{酸素|さんそ}', '{呼吸|こきゅう}', '{消化管|しょうかかん}', '{消化液|しょうかえき}', '{消化|しょうか}', '{吸収|きゅうしゅう}',
   '{養分|ようぶん}', '{水分|すいぶん}', '{毛細血管|もうさいけっかん}', '{血液|けつえき}', '{血管|けっかん}', '{動脈|どうみゃく}', '{静脈|じょうみゃく}', '{脈|みゃく}',
   '{心臓|しんぞう}', '{肺|はい}', '{胃液|いえき}', '{胃|い}', '{小腸|しょうちょう}', '{大腸|だいちょう}', '{腸|ちょう}', '{肝臓|かんぞう}', '{臓器|ぞうき}',
@@ -953,7 +954,7 @@ function stepDig(sdt) {
   if (D.stretching) D.stretch = Math.min(1, D.stretch + sdt * 0.35);
   if (IOD.step === 1 || IOD.step === 3) IOD.drop = Math.min(1, IOD.drop + sdt * 0.8);
   if (IOD.step === 2) IOD.warm = Math.min(1, IOD.warm + sdt / 8);
-  if (!D.on) return;
+  if (!D.on || tab !== 'dig' || D.view !== 'trip') return;   // 見ていないあいだは、食べ物を止めておく
   const s = DIG[D.seg];
   if (D.wait > 0) { D.wait -= sdt; }
   else {
@@ -1300,7 +1301,7 @@ function drawLimePanel() {
 // =====================================================================
 // ③ 血液
 // =====================================================================
-const C = { view: 'flow', who: 'sim', self: 'before', meas: 'idle', t: 0, count: 0, auto: false, meter: false, hist: [], histT: 0, startAct: 'rest', recorded: false };
+const C = { view: 'flow', who: 'sim', self: 'before', meas: 'idle', t: 0, count: 0, auto: false, meter: false, hist: [], histT: 0, startAct: 'rest', recorded: false, rr: 0, state: '' };
 function resetPulse() { Object.assign(C, { meas: 'idle', t: 0, count: 0, recorded: false }); }
 function onBeat() {
   if (C.meas === 'run' && C.who === 'sim' && C.auto) C.count++;
@@ -1311,7 +1312,8 @@ function stepCirc(dt, sdt) {
   if (C.histT >= 1) { C.histT -= 1; C.hist.push(P.hr); if (C.hist.length > 180) C.hist.shift(); }
   if (C.meas === 'run') {
     C.t += C.who === 'self' ? dt : sdt;   // 自分の脈はくは、ほんとうの時間ではかる
-    if (C.t >= MEASURE_SEC) { C.t = MEASURE_SEC; C.meas = 'done'; setMsg('15秒たったよ。' + C.count + '回 × 4 ＝ 1分間に ' + C.count * 4 + '回。「記録する」をおそう。'); }
+    if (C.t >= MEASURE_SEC) { C.t = MEASURE_SEC; C.meas = 'done'; C.rr = P.rr; C.state = stateLabel();   // はかり終わったときのようすを、記録用に取っておく
+      if (tab === 'circ' && C.view === 'pulse') setMsg('15秒たったよ。' + C.count + '回 × 4 ＝ 1分間に ' + C.count * 4 + '回。「記録する」をおそう。'); }
   }
 }
 function stateLabel() {
@@ -1749,7 +1751,6 @@ $('tabs').addEventListener('click', ev => {
   Object.assign(L, LAYER_DEF[tab]); syncLayerBoxes();
   fx.length = 0; sel = null;
   updatePanels(); setHelp(); setInfoDefault(); setMsg('');
-  if (tab === 'sum') showQuiz();
 });
 [['lyDig', 'dig'], ['lyResp', 'resp'], ['lyCirc', 'circ'], ['lyKid', 'kid']].forEach(([id, k]) => {
   $(id).addEventListener('change', () => { L[k] = $(id).checked; if (sel && ORG[sel] && !L[ORG[sel].ly]) showInfo(null); });
@@ -1847,8 +1848,8 @@ $('btnRecP').addEventListener('click', () => {
   if (C.recorded) { setMsg('もう記録したよ。もういちど「15秒はかる」をおそう。'); return; }
   if (C.count === 0) { setMsg('数が0回だよ。もういちどはかろう。'); return; }
   Worksheet.addRecord({
-    who: C.who === 'self' ? '自分' : '画面の人', state: stateLabel(), pulse: C.count * 4,
-    breath: C.who === 'self' ? '' : Math.round(P.rr)
+    who: C.who === 'self' ? '自分' : '画面の人', state: C.state, pulse: C.count * 4,
+    breath: C.who === 'self' ? '' : Math.round(C.rr)
   });
   C.recorded = true; setMsg('ワークシートに記録したよ。');
 });
@@ -1889,7 +1890,7 @@ $('cAni').addEventListener('click', ev => {
 });
 
 // ----- 体の図をタップ -----
-cv.addEventListener('pointerdown', ev => {
+cv.addEventListener('click', ev => {
   if (tab === 'ani' || (tab === 'dig' && D.view === 'iod')) return;
   const p = canvasXY(ev);
   if (p.x > 345) return;
@@ -1925,7 +1926,7 @@ if (TEACHER) {
 }
 
 // ===== はじめ =====
-resetBlood(); syncLayerBoxes(); updatePanels(); setHelp(); setInfoDefault();
+resetBlood(); showQuiz(); syncLayerBoxes(); updatePanels(); setHelp(); setInfoDefault();
 requestAnimationFrame(frame);
 </script>
 

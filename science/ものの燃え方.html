@@ -253,6 +253,7 @@
 // （長いことばから先に当てはめます。足りないことばは、ここに足してください）
 // =====================================================================
 const DICT_SRC = [
+  '{以上|いじょう}', '{注目|ちゅうもく}',
   '{二酸化炭素|にさんかたんそ}', '{酸素|さんそ}', '{気体検知管|きたいけんちかん}', '{検知管|けんちかん}', '{石灰水|せっかいすい}', '{集気|しゅうき}びん',
   '{線香|せんこう}', '{燃焼|ねんしょう}さじ', '{燃|も}え', '{燃|も}や', '{燃|も}す', '{空気|くうき}', '{気体|きたい}', '{割合|わりあい}', '{円|えん}グラフ',
   '{予想|よそう}', '{実験|じっけん}', '{結果|けっか}', '{記録|きろく}', '{考察|こうさつ}', '{消|け}え', '{消|け}す', '{消|け}し', '{消防車|しょうぼうしゃ}', '{消火器|しょうかき}',
@@ -544,7 +545,7 @@ const D = {
   lid: 'closed', bot: false,
   lit: false, f: 0,            // 火がついているか・ほのおの大きさ
   lift: 1, dropping: false, covered: false,
-  o: AIR_O, c: AIR_C, t: 0, outT: null, fog: 0,
+  o: AIR_O, c: AIR_C, t: 0, outT: null, outO: 0, outC: 0, fog: 0,
   changed: false, recorded: false, toldLong: false,
   inc: { x: 70, y: 368 }, drag: false,   // 線香の先の場所
   smoke: [], spawn: 0, wick: 0
@@ -553,7 +554,7 @@ const dotsJar = makeDots(100, 11);
 function jarBottom() { return D.bot ? CLAYT - 14 : CLAYT; }
 function curJar() { return jarGeo(CX, jarBottom() - D.lift * 240, JW, JH); }
 function resetJar() {
-  Object.assign(D, { lit: false, f: 0, lift: 1, dropping: false, covered: false, o: AIR_O, c: AIR_C, t: 0, outT: null, fog: 0,
+  Object.assign(D, { lit: false, f: 0, lift: 1, dropping: false, covered: false, o: AIR_O, c: AIR_C, t: 0, outT: null, outO: 0, outC: 0, fog: 0,
     changed: false, recorded: false, toldLong: false, smoke: [], wick: 0 });
 }
 const WICK_Y = CLAYT - 78 - 8;  // ろうそくのしんの先の高さ
@@ -653,7 +654,7 @@ function stepJar(dt, sdt) {
     if (D.lit) {
       D.f = flameF(D.o);
       if (D.o <= O_OUT + 0.0003) {
-        D.lit = false; D.f = 0; D.outT = D.t; D.wick = 2.5;
+        D.lit = false; D.f = 0; D.outT = D.t; D.outO = D.o; D.outC = D.c; D.wick = 2.5;
         if (tab === 'jar') setMsg('ほのおが消えた！（' + Math.round(D.t) + '秒）　円グラフで、びんの中の空気がどう変わったか見てみよう。');
       } else if (D.t > 40 && !D.toldLong) {
         D.toldLong = true;
@@ -701,7 +702,7 @@ function drawJarTab() {
   drawGasTable(518, 246, AIR_O, AIR_C, D.o, D.c, 'かぶせる前', 'いま');
   if (D.outT !== null && D.covered) {
     labelText('酸素は 0 にはならない！', 647, 368, 17, '#0072B2');
-    labelText('約' + Math.round(D.o * 100) + '％ のこっている', 647, 392, 16, '#0072B2');
+    labelText('火が消えたとき 約' + Math.round(D.outO * 100) + '％', 647, 392, 16, '#0072B2');
   } else if (showDots && D.covered) {
     mol('o', 525, 382); text('酸素', 535, 382, 14, '#333', 'left');
     mol('c', 590, 382); text('二酸化炭素', 600, 382, 14, '#333', 'left');
@@ -1436,7 +1437,8 @@ $('btnRec').addEventListener('click', () => {
   Worksheet.addRecord({
     lid: lidT + (D.changed ? '（とちゅうで変えた）' : ''), bot: D.bot ? 'すき間あり' : 'すき間なし',
     res: D.lit ? '燃え続けた' : '消えた', time: D.lit ? Math.floor(D.t) + '以上' : Math.round(D.outT),
-    o: Math.round(D.o * 1000) / 10, c: Math.round(D.c * 1000) / 10
+    // 消えたあとは空気が入れかわっていくので、消えたときの値を記録する
+    o: Math.round((D.lit ? D.o : D.outO) * 1000) / 10, c: Math.round((D.lit ? D.c : D.outC) * 1000) / 10
   });
   D.recorded = true;
   setMsg('ワークシートに記録したよ。');
@@ -1535,13 +1537,14 @@ requestAnimationFrame(frame);
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
   let finger = null;   // いま動かしている指
+  let kind = '', downKind = '';   // つかんだものの種類（ペン・指・マウス）と、いちばん新しくふれたものの種類
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = downKind; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downKind = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; downKind = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときに手のひらがふれても、乗りかえない）
     e.stopImmediatePropagation();
   }, true);
 })();

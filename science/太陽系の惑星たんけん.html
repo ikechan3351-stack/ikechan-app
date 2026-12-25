@@ -64,7 +64,7 @@
   .btn-row input[type=range] { width: 220px; height: 44px; }
 
   .scene-card { border-radius: 14px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.15); background: #000; }
-  canvas#cv { width: 100%; height: auto; display: block; touch-action: none; }
+  canvas#cv { width: 100%; height: auto; display: block; touch-action: manipulation; }
 
   .status-row { display: flex; gap: 8px; flex-wrap: wrap; }
   .stat { flex: 1; min-width: 150px; border-radius: 12px; padding: 6px 10px; font-weight: bold; text-align: center; line-height: 1.5; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
@@ -215,6 +215,7 @@
 // ふりがな辞書：{漢字|よみ} の形で書いておくと、画面の文字に自動でふりがなが付きます。
 // =====================================================================
 const DICT_SRC = [
+  '{年中|ねんじゅう}', '{以上|いじょう}',
   '{太陽系|たいようけい}', '{太陽|たいよう}', '{惑星|わくせい}', '{水星|すいせい}', '{金星|きんせい}', '{地球|ちきゅう}', '{火星|かせい}', '{木星|もくせい}',
   '{土星|どせい}', '{天王星|てんのうせい}', '{海王星|かいおうせい}', '{公転|こうてん}', '{自転|じてん}', '{軌道|きどう}', '{衛星|えいせい}', '{岩石|がんせき}',
   '{季節|きせつ}', '{春分|しゅんぶん}', '{夏至|げし}', '{秋分|しゅうぶん}', '{冬至|とうじ}', '{日光|にっこう}', '{地|ち}じく', '{特|とく}ちょう',
@@ -264,11 +265,11 @@ const PLANETS = [
     note: '水と空気があり、生き物がすんでいる。わたしたちの星。', color: '#3b82c4' },
   { name: '火星', yomi: 'かせい', type: 'rock', dist: 1.52, period: 1.88, size: 0.53, moons: '2こ', ring: 'ない', temp: '約−60℃', spin: '約1日',
     note: '赤い砂におおわれた惑星。太陽系でいちばん高い火山（オリンポス山）がある。', color: '#c8553d' },
-  { name: '木星', yomi: 'もくせい', type: 'gas', dist: 5.2, period: 11.9, size: 11.2, moons: '約95こ', ring: 'ある（うすい）', temp: '約−110℃（雲の上）', spin: '約10時間',
+  { name: '木星', yomi: 'もくせい', type: 'gas', dist: 5.2, period: 11.9, size: 11.2, moons: '95こ以上', ring: 'ある（うすい）', temp: '約−110℃（雲の上）', spin: '約10時間',
     note: '太陽系でいちばん大きい惑星。しまもようと、大きなうず（大赤斑）がある。', color: '#d9a066' },
-  { name: '土星', yomi: 'どせい', type: 'gas', dist: 9.5, period: 29.5, size: 9.4, moons: '約146こ', ring: 'ある（大きくて美しい）', temp: '約−140℃（雲の上）', spin: '約11時間',
+  { name: '土星', yomi: 'どせい', type: 'gas', dist: 9.5, period: 29.5, size: 9.4, moons: '270こ以上', ring: 'ある（大きくて美しい）', temp: '約−140℃（雲の上）', spin: '約11時間',
     note: '大きくて美しい輪がある。とても軽く、水よりも軽い。', color: '#e6d08e' },
-  { name: '天王星', yomi: 'てんのうせい', type: 'ice', dist: 19.2, period: 84, size: 4.0, moons: '約28こ', ring: 'ある（細い）', temp: '約−195℃', spin: '約17時間',
+  { name: '天王星', yomi: 'てんのうせい', type: 'ice', dist: 19.2, period: 84, size: 4.0, moons: '28こ以上', ring: 'ある（細い）', temp: '約−195℃', spin: '約17時間',
     note: '横だおしになって回っている、青緑色の惑星。', color: '#8fd3d8' },
   { name: '海王星', yomi: 'かいおうせい', type: 'ice', dist: 30.1, period: 165, size: 3.9, moons: '約16こ', ring: 'ある（細い）', temp: '約−200℃', spin: '約16時間',
     note: '太陽からいちばん遠い惑星。とても強い風がふく、青い惑星。', color: '#4169c9' }
@@ -309,11 +310,10 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt1 = v => (Math.round(v * 10) / 10).toString();
 
 // ワークシートに記録する（同じ内容は1回だけ）
-const recorded = new Set(Worksheet.getRecords().map(r => r.obs + '|' + r.res));
 function rec(place, obs, res) {
-  const k = obs + '|' + res;
-  if (recorded.has(k)) return false;
-  recorded.add(k); Worksheet.addRecord({ place, obs, res }); return true;
+  // 毎回ワークシートを見る（記録を消したあとは、同じ内容をまた記録できる）
+  if (Worksheet.getRecords().some(r => r.obs === obs && r.res === res)) return false;
+  Worksheet.addRecord({ place, obs, res }); return true;
 }
 
 function fitCanvas() {
@@ -503,7 +503,7 @@ function drawOrbitTab() {
     const a = -Math.PI / 2 - 2 * Math.PI * OR.t / P.period;   // 上からスタートして、反時計回り
     const r = orbR(i), x = OC.x + Math.cos(a) * r, y = OC.y + Math.sin(a) * r;
     drawPlanet(i, x, y, Math.min(11, 3 + showR(i) * 0.3), i === 2 ? { ring: '#56B4E9' } : null);
-    if ($('chkName').checked) labelText(P.name, x, y - 16, 13, i === 2 ? '#90caf9' : '#fff');
+    if ($('chkName').checked) labelText(P.name, x, Math.max(10, y - 16), 13, i === 2 ? '#90caf9' : '#fff');
   });
   // スタートの線
   ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255,224,130,0.6)'; ctx.lineWidth = 1.5;
@@ -596,10 +596,13 @@ function sizePick(p) {
   const o = sizeLayout().find(o => Math.hypot(p.x - o.x, p.y - (300 - o.r)) < Math.max(o.r, 12) + 4);
   return o ? o.i : -1;
 }
+// 絵の上の指の動き：きょりモードは横ドラッグで絵を動かす（たてはページが動く）。ほかはページが動く
+function setTouch() { cv.style.touchAction = tab === 'size' && SZ.mode === 'dist' ? 'pan-y' : 'manipulation'; }
 function setSizeMode(m) {
   SZ.mode = m;
   document.querySelectorAll('#cSizeMode .chip').forEach(c => c.classList.toggle('active', c.dataset.m === m));
   $('distRow').classList.toggle('hidden', m !== 'dist');
+  setTouch();
   $('sizeAsk').innerHTML = J(m === 'size' ? '惑星をタップすると、大きさを記録するよ。いちばん大きい惑星はどれかな？'
     : '横に動かして、太陽から海王星までの遠さを体感しよう。地球までを1目もりとすると、海王星は約30目もり！');
   setMsg(''); setHelp(); updateStats();
@@ -716,7 +719,7 @@ function drawEarthTab() {
   const X = 600, Y = 225, R = 118;
   ctx.fillStyle = 'rgba(255,255,255,0.06)'; roundRect(415, 70, 380, 330, 14); ctx.fill();
   labelText('自転（1日で1回転）と季節', X, 30, 17, '#fff');
-  labelText('← 太陽の光', 470, 92, 15, '#ffe082');
+  labelText('太陽の光 →', 470, 92, 15, '#ffe082');
   if ($('chkRay').checked) for (let k = -2; k <= 2; k++) arrow(424, Y + k * 46, X - Math.sqrt(Math.max(0, R * R - (k * 46) ** 2)) - 4, Y + k * 46, 'rgba(255,224,130,0.85)', 3);
   // 昼と夜
   ctx.fillStyle = '#0d1757'; ctx.beginPath(); ctx.arc(X, Y, R, 0, Math.PI * 2); ctx.fill();
@@ -741,13 +744,15 @@ function drawEarthTab() {
   ctx.strokeStyle = '#5c6bc0'; ctx.setLineDash([8, 5]); ctx.beginPath(); ctx.moveTo(x1 + (x2 - x1) * tSplit, y1 + (y2 - y1) * tSplit); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
   // 自転する日本の位置（1日で1回転）
   const lam = 2 * Math.PI * (E.day % 1) - Math.PI;   // 正午（x.5日）＝太陽の側（左のはし）
-  const jx = ccx - ux * rr * Math.cos(lam), jy = ccy - uy * rr * Math.cos(lam), front = Math.sin(lam) <= 0;
+  const jx = ccx - ux * rr * Math.cos(lam), jy = ccy - uy * rr * Math.cos(lam), front = Math.sin(lam) >= 0;   // 正午→夕方は手前がわ（左→右＝西→東）
   ctx.fillStyle = front ? '#ff7043' : 'rgba(255,112,67,0.45)'; ctx.beginPath(); ctx.arc(jx, jy, 7, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
   labelText('日本', jx, jy - 18, 14, '#ffab91');
   // まわる向き
   ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.ellipse(X + axx * (R + 14), Y + axy * (R + 14), 22, 7, -dd, 0.2, Math.PI - 0.2); ctx.stroke();
+  const gx = X + axx * (R + 14) + 22 * Math.cos(0.2) * ux, gyy = Y + axy * (R + 14) + 22 * Math.cos(0.2) * uy;   // 手前がわは左→右（西→東）
+  arrow(gx - 8 * ux - uy * 5, gyy - 8 * uy + ux * 5, gx + 4 * ux + uy * 2, gyy + 4 * uy - ux * 2, 'rgba(255,255,255,0.9)', 2);
   labelText('黄＝昼の長さ　青＝夜の長さ（日本の通り道）', X, 388, 13, '#ffe082');
 }
 function recordEarth() {
@@ -795,6 +800,7 @@ function setTab(t) {
   $('speedCard').classList.toggle('hidden', !(t === 'orbit' || t === 'earth'));
   if (t === 'card') renderCardInfo();
   if (t === 'size') setSizeMode(SZ.mode);
+  setTouch();
   setMsg(''); setHelp(); updateStats();
 }
 $('tabs').addEventListener('click', ev => { const b = ev.target.closest('.chip'); if (b) setTab(b.dataset.tab); });
@@ -837,11 +843,14 @@ $('chkTilt').addEventListener('change', () => setMsg($('chkTilt').checked ? '地
 
 // ===== Canvas の操作（マウスでもタッチでも：pointer events） =====
 cv.addEventListener('pointerdown', ev => {
+  if (tab === 'size' && SZ.mode === 'dist') { const p = canvasXY(ev); SZ.drag = { x: p.x, pan: SZ.pan }; cv.setPointerCapture(ev.pointerId); }
+});
+// タップは click で受ける（ページを動かそうとして絵にふれただけでは、えらばれない）
+cv.addEventListener('click', ev => {
   const p = canvasXY(ev);
   if (tab === 'order') orderTap(orderPick(p));
   else if (tab === 'size') {
-    if (SZ.mode === 'dist') { SZ.drag = { x: p.x, pan: SZ.pan }; cv.setPointerCapture(ev.pointerId); }
-    else {
+    if (SZ.mode === 'size') {
       const i = sizePick(p);
       if (i >= 0) {
         const P = PLANETS[i];
@@ -873,7 +882,8 @@ let last = performance.now();
 function frame(now) {
   const dt = clamp((now - last) / 1000, 0, 0.05);
   last = now; clock += dt;
-  stepOrbit(dt); stepEarth(dt);
+  if (tab === 'orbit') stepOrbit(dt);   // 見ているタブだけ時間を進める
+  if (tab === 'earth') stepEarth(dt);
   if (tab === 'order') drawOrderTab(); else if (tab === 'orbit') drawOrbitTab(); else if (tab === 'size') drawSizeTab();
   else if (tab === 'card') drawCardTab(); else drawEarthTab();
   updateStats();
@@ -886,7 +896,7 @@ if (TEACHER) {
   $('tNote').innerHTML = '👩‍🏫 <b>先生へ</b>：太陽系の惑星は、小学校では発展的な内容です（中学校3年「地球と宇宙」で学習）。数値は教育用のおおよその数です。<br>' +
     '・②の公転の速さは、本当の公転周期の比（水星0.24年〜海王星約165年）で動かしています。軌道の半径は見やすい等間かくにしているので、きょりの比は③の「きょりモード」で確かめさせてください。<br>' +
     '・③の大きさモードは直径の比（地球＝1）を同じ縮尺でかいています。きょりモードは1天文単位（約1億5000万km）＝1目もりです。この縮尺では太陽の直径は1pxにも満たないことから、「宇宙はすかすか」であることを実感させます。<br>' +
-    '・④の「氷の惑星」（天王星型惑星）は中学校以上の分類です。小学生には「地球に近い4つは小さな岩石の惑星、外側の4つは大きなガスや氷の惑星」程度で十分です。衛星の数は観測で変わります（2024年ごろの数）。<br>' +
+    '・④の「氷の惑星」（天王星型惑星）は中学校以上の分類です。小学生には「地球に近い4つは小さな岩石の惑星、外側の4つは大きなガスや氷の惑星」程度で十分です。衛星の数は、新しく見つかってふえていきます（土星は、2025年3月に128こが新しく認められて274こになり、その後もふえています）。<br>' +
     '・⑤は東京（北緯35度）での昼の長さ（日の出〜日の入り）と南中高度を、地じくのかたむき23.4度として計算しています（大気による屈折などは考えていません）。夏至約14.4時間・約78度、冬至約9.8時間・約32度になります。かたむきOFFでは1年中約12時間・約55度です。';
 }
 
@@ -902,13 +912,14 @@ requestAnimationFrame(frame);
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
   let finger = null;   // いま動かしている指
+  let kind = '', downKind = '';   // つかんだものの種類（ペン・指・マウス）と、いちばん新しくふれたものの種類
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = downKind; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downKind = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; downKind = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときに手のひらがふれても、乗りかえない）
     e.stopImmediatePropagation();
   }, true);
 })();

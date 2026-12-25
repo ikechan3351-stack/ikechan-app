@@ -405,6 +405,7 @@
 // （長いことばから先に当てはめます。足りないことばは、ここに足してください）
 // =====================================================================
 const DICT_SRC = [
+  '{空気|くうき}',
   '{手回|てまわ}し{発電機|はつでんき}', '{発電機|はつでんき}', '{発電|はつでん}', '{発光|はっこう}ダイオード', '{光電池|こうでんち}', '{太陽電池|たいようでんち}', '{太陽|たいよう}',
   '{豆電球|まめでんきゅう}', '{白熱電球|はくねつでんきゅう}', '{電球|でんきゅう}', '{電子|でんし}', '{電熱線|でんねつせん}', '{電流|でんりゅう}', '{電圧|でんあつ}', '{電池|でんち}',
   '{電気用図記号|でんきようずきごう}', '{電気代|でんきだい}', '{電気製品|でんきせいひん}', '{電気|でんき}', '{電灯|でんとう}', '{街灯|がいとう}', '{蓄電器|ちくでんき}', '{消費電力|しょうひでんりょく}', '{節電|せつでん}',
@@ -920,14 +921,16 @@ function addPoint3(force) {
 }
 function finishCharge3() {
   $('btn3Use').disabled = false;
-  $('msg3').innerHTML = J(`${p3.turns}回 回して、電気が ${pct3().toFixed(0)}% たまったよ。つぎは「② つないで使う」をおそう`);
+  $('msg3').innerHTML = J(`${p3.tr.turns}回 回して、電気が ${pct3().toFixed(0)}% たまったよ。つぎは「② つないで使う」をおそう`);
 }
+const NOT3 = melody => melody ? '鳴らなかった' : '光らなかった';   // 電気が足りなかったときの言い方
 function finishUse3() {
   const t = p3.useT, word = p3.load === 'melody' ? '鳴った' : '光った';
   p3.tr.result = t;
-  p3.rows.push({ turns: p3.turns, load: NAME[p3.load], t, word });
+  p3.rows.push({ turns: p3.tr.turns, load: NAME[p3.load], t, word });
   $('btn3Use').disabled = true;
-  $('msg3').innerHTML = J(`${NAME[p3.load]}は、約 ${t.toFixed(0)}秒 ${word}よ。ほかの物ともくらべてみよう`);
+  $('msg3').innerHTML = J(t < 1 ? `ためた電気が足りなくて、${NAME[p3.load]}は、${t < 0.1 ? '' : 'ほとんど'}${NOT3(p3.load === 'melody')}よ。回す回数をふやしてみよう`
+    : `${NAME[p3.load]}は、約 ${t.toFixed(0)}秒 ${word}よ。ほかの物ともくらべてみよう`);
   table3();
 }
 const TR_COL = ['#0072B2', '#D55E00', '#009E73', '#CC79A7'], TR_DASH = ['', '9 5', '2 5', '12 4 2 4'], TR_MARK = ['●', '■', '▲', '◆'];
@@ -1019,7 +1022,7 @@ function draw3g() {
 }
 function table3() {
   $('t3').innerHTML = p3.rows.length ? J('<tr><th>回した回数</th><th>つないだ物</th><th>光った・鳴った時間</th></tr>') +
-    p3.rows.map(r => `<tr><td>${J(r.turns + '回')}</td><td>${J(r.load)}</td><td>${J('約 ' + r.t.toFixed(0) + '秒')}</td></tr>`).join('') : '';
+    p3.rows.map(r => `<tr><td>${J(r.turns + '回')}</td><td>${J(r.load)}</td><td>${J(r.t < 0.1 ? NOT3(r.word === '鳴った') : r.t < 1 ? '1秒より短い' : '約 ' + r.t.toFixed(0) + '秒')}</td></tr>`).join('') : '';
 }
 function tick3(dt, now) {
   step3(dt * p3.speed);
@@ -1639,13 +1642,14 @@ requestAnimationFrame(frame);
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
   let finger = null;   // いま動かしている指
+  let kind = '', downKind = '';   // つかんだものの種類（ペン・指・マウス）と、いちばん新しくふれたものの種類
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = downKind; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') downKind = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; downKind = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときに手のひらがふれても、乗りかえない）
     e.stopImmediatePropagation();
   }, true);
 })();

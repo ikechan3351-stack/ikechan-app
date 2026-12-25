@@ -24,7 +24,7 @@
   .mode-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   .mode-btn {
     border: 2px solid #f48fb1; background: #fff; border-radius: 12px;
-    padding: 8px 15px; font-size: 0.98rem; font-weight: bold; color: #333;
+    min-height: 44px; padding: 8px 15px; font-size: 0.98rem; font-weight: bold; color: #333;
     cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.1); touch-action: manipulation;
   }
   .mode-btn.active { background: #c2185b; border-color: #c2185b; color: #fff; }
@@ -43,7 +43,7 @@
 
   .sys-row { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
   .sys-chip {
-    border: none; border-radius: 999px; padding: 5px 12px; font-size: 0.8rem; font-weight: bold;
+    border: none; border-radius: 999px; min-height: 44px; padding: 5px 14px; font-size: 0.8rem; font-weight: bold;
     color: #fff; cursor: pointer; opacity: 0.5; touch-action: manipulation;
   }
   .sys-chip.active { opacity: 1; box-shadow: 0 0 0 3px rgba(0,0,0,0.15); }
@@ -59,7 +59,7 @@
   .chip-row { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
   .chip {
     border: 2px solid #f48fb1; background: #fff; border-radius: 999px;
-    padding: 6px 13px; font-size: 0.88rem; font-weight: bold; color: #333; cursor: pointer; touch-action: manipulation;
+    min-height: 44px; padding: 6px 13px; font-size: 0.88rem; font-weight: bold; color: #333; cursor: pointer; touch-action: manipulation;
   }
   .chip.active { background: #c2185b; border-color: #c2185b; color: #fff; }
   .hud {
@@ -196,7 +196,7 @@
       work: '養分をたくわえたり、体に悪いものをむがいにしたりする、はたらきものの臓器だよ。',
       hit: [118, 268] },
     { key: 'stomach', name: '胃', kana: 'い', sys: 'digest',
-      work: '食べ物を胃液(いえき)でとかして、どろどろにするところ。消化のはじまりだよ。',
+      work: '食べ物を胃液(いえき)でとかして、どろどろにするところ。口のだ液ではじまった消化を、さらに進めるよ。',
       hit: [182, 274], digestOrder: 3 },
     { key: 'kidney', name: 'じん臓', kana: 'じんぞう', sys: 'other',
       work: '血液の中のいらないものをこしとって、おしっこ(にょう)をつくるところ。体に2つあるよ。',
@@ -283,7 +283,7 @@
     digestStep: 0,
     // quiz
     qmode: 'point', qs: [], qi: 0, tries: 0, miss: 0, wrong: [], playing: false, lock: false,
-    startT: 0, timerId: null
+    startT: 0, timerId: null, nextId: null
   };
 
   // ===== 効果音 =====
@@ -360,6 +360,8 @@
         const lx = left ? 8 : 292, anchor = left ? 'start' : 'end';
         out += `<line x1="${x}" y1="${y}" x2="${lx}" y2="${y}" stroke="#bbb" stroke-width="0.8" stroke-dasharray="2 2"/>
           <text x="${lx}" y="${y + 4}" text-anchor="${anchor}" font-size="12" font-weight="bold" fill="${SYS[o.sys].color}">${o.name}</text>`;
+        // 名前もタップできるように、とうめいな板を重ねる
+        if (clickable) out += `<rect class="clk" data-key="${o.key}" x="${left ? 0 : 246}" y="${y - 14}" width="54" height="28" fill="transparent" style="cursor:pointer"/>`;
       }
     }
     // パルス(食べ物の道)
@@ -370,7 +372,7 @@
     return out + '</svg>';
   }
   function bindOrganClicks(handler) {
-    document.querySelectorAll('.organ.clk').forEach(g =>
+    document.querySelectorAll('.clk').forEach(g =>
       g.addEventListener('click', () => handler(g.dataset.key)));
   }
 
@@ -479,9 +481,9 @@
     document.querySelectorAll('[data-qm]').forEach(b => b.addEventListener('click', () => {
       st.qmode = b.dataset.qm; stopQuiz(); renderQuizShell();
     }));
-    $('overlay').addEventListener('pointerdown', () => { if (!st.playing) newRound(); });
+    $('overlay').addEventListener('click', () => { if (!st.playing) newRound(); });
   }
-  function stopQuiz() { st.playing = false; clearInterval(st.timerId); }
+  function stopQuiz() { st.playing = false; clearInterval(st.timerId); clearTimeout(st.nextId); }
   function newRound() {
     // 場所タップは全11臓器、名前系も同じ
     st.qs = shuffle([...ORGANS]).slice(0, ROUND).map(o => ({
@@ -489,7 +491,7 @@
     }));
     st.qi = 0; st.miss = 0; st.wrong = []; st.playing = true; st.lock = false;
     st.startT = Date.now();
-    clearInterval(st.timerId);
+    clearInterval(st.timerId); clearTimeout(st.nextId);
     st.timerId = setInterval(() => {
       const s = Math.floor((Date.now() - st.startT) / 1000);
       $('hudTime').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -553,7 +555,7 @@
     $('mark').textContent = '⭕ せいかい!';
     $('mark').className = 'mark ok';
     st.lock = true;
-    setTimeout(() => { st.qi++; st.qi >= ROUND ? finish() : loadQ(); }, 550);
+    st.nextId = setTimeout(() => { st.qi++; st.qi >= ROUND ? finish() : loadQ(); }, 550);
   }
   function wrong(btn, q) {
     sndNG();
@@ -566,9 +568,14 @@
       $('mark').textContent = `❌ せいかいは「${q.o.name}」`;
       $('mark').className = 'mark ng';
       st.lock = true;
+      if (q.dir === 'point') {   // 正しい場所を、図の中で光らせて教える
+        body.innerHTML = `<div class="body-wrap" style="max-width:300px;margin:0 auto">${bodySVG({ highlight: [q.o.key], pulse: q.o.hit })}</div>`;
+        $('mark').textContent = `❌ 「${q.o.name}」は、黄色いまるのところだよ`;
+        $('qSub').textContent = '黄色いまるのところだよ';
+      }
       const okBtn = document.querySelector('.choice[data-ok]');
       if (okBtn) okBtn.classList.add('correct');
-      setTimeout(() => { st.qi++; st.qi >= ROUND ? finish() : loadQ(); }, 1800);
+      st.nextId = setTimeout(() => { st.qi++; st.qi >= ROUND ? finish() : loadQ(); }, 1800);
     } else {
       $('mark').textContent = '❌ もういちど!';
       $('mark').className = 'mark ng';

@@ -27,7 +27,7 @@
     display: flex; flex-direction: column; align-items: center; min-height: 100vh;
     font-size: 18px; color: #333;
   }
-  .back-link { align-self: flex-start; font-size: 16px; color: #558b2f; text-decoration: none; margin-bottom: 4px; }
+  .back-link { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; color: #558b2f; text-decoration: none; margin: -10px 0 -6px; }
   h1 { margin: 2px 0; font-size: 1.5rem; color: #33691e; text-align: center; }
   .subtitle { margin: 0 0 6px; color: #558b2f; text-align: center; }
   .panel { width: 100%; max-width: 820px; display: flex; flex-direction: column; gap: 10px; }
@@ -723,7 +723,7 @@ function drawJoint() {
   rtext('{回|まわ}った：' + Math.min(999, Math.round(Math.abs(JT.total))) + '°', 624, 26, '#0d47a1', 16, 'right');
   if (JT.done) rtext('🎉 1{周|しゅう}！', 624, 54, '#bf360c', 17, 'right');
 }
-function jointDrag(p) {
+function jointDrag(p, first) {   // first：さわった瞬間（まだ回していないので、回した角度に入れない）
   if (JT.drag === 'el') {
     let t = 90 - Math.atan2(p.y - JE.y, p.x - JE.x) / DEG;   // -90〜270
     if (t < 0 || t > 252) { t = 0; JT.warn = 1.6; JT.warnText = '✖ ひじは{反対|はんたい}には{曲|ま}がらない'; }
@@ -735,7 +735,7 @@ function jointDrag(p) {
     const a = Math.atan2(p.y - JK.y, p.x - JK.x) / DEG;
     let dlt = a - JT.sh;
     while (dlt > 180) dlt -= 360; while (dlt < -180) dlt += 360;
-    JT.sh = a; JT.total += dlt;
+    JT.sh = a; if (!first) JT.total += dlt;
     const tip = add(JK, shDir(a), JK_LEN + 18);
     if (!JT.trS.length || dist(tip, JT.trS[JT.trS.length - 1]) > 4) JT.trS.push(tip);
     if (JT.trS.length > 600) JT.trS.shift();
@@ -890,6 +890,7 @@ document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () =>
   $('ctlModel').classList.toggle('hidden', tab !== 'model');
   $('speedRow').classList.toggle('hidden', tab === 'bone' || tab === 'joint');
   if (tab !== 'arm') stopAuto();
+  cv.style.touchAction = tab === 'bone' ? 'manipulation' : 'none';   // ②はタップだけなので、絵の上からでもスクロールできるように
   setMsg(TAB_MSG[tab]);
 }));
 document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => {
@@ -937,7 +938,7 @@ $('btnOrgan').onclick = () => {
   if (BONE.organs) setMsg('🧠 {頭|あたま}の{骨|ほね}の{中|なか}に{脳|のう}、ろっ{骨|こつ}の{中|なか}に{心臓|しんぞう}と{肺|はい}がある。{骨|ほね}が{守|まも}っているんだね');
 };
 $('btnGame').onclick = () => {
-  BONE.game = !BONE.game; BONE.miss = null;
+  BONE.game = !BONE.game; BONE.miss = null; BONE.showAll = false;
   $('btnGame').classList.toggle('active', BONE.game);
   $('btnShowJ').classList.toggle('hidden', !BONE.game);
   setMsg(BONE.game ? '◯ {骨|ほね}と{骨|ほね}のつなぎ{目|め}（{関節|かんせつ}）は、どこにあるかな？ {全部|ぜんぶ}で12か{所|しょ}さがしてタップしよう' : TAB_MSG.bone);
@@ -991,12 +992,10 @@ cv.addEventListener('pointerdown', e => {
       cv.setPointerCapture(e.pointerId);
       setArmAngle(armAngleFrom(p));
     }
-  } else if (tab === 'bone') {
-    boneTap(p);
   } else if (tab === 'joint') {
     JT.drag = p.x < 320 ? 'el' : 'sh';
     cv.setPointerCapture(e.pointerId);
-    jointDrag(p);
+    jointDrag(p, true);
   } else if (tab === 'model') {
     const hI = handleIn(MOD.ang), hO = handleOut(MOD.ang);
     if (dist(p, hI) < 28 && dist(p, hI) <= dist(p, hO)) MOD.drag = 'in';
@@ -1012,6 +1011,7 @@ cv.addEventListener('pointerdown', e => {
     cv.setPointerCapture(e.pointerId);
   }
 });
+cv.addEventListener('click', e => { if (tab === 'bone') boneTap(toCanvas(e)); });
 cv.addEventListener('pointermove', e => {
   const p = toCanvas(e);
   if (tab === 'arm' && ARM.drag) setArmAngle(armAngleFrom(p));
@@ -1039,13 +1039,14 @@ requestAnimationFrame(loop);
 // さわった指だけを追う：何かを動かしているあいだは、2本目の指や手のひらの動きを無視する
 (() => {
   let finger = null;   // いま動かしている指
+  let kind = '', down = '';   // 動かしている物の種類と、さいごにさわった物の種類（指・ペン・マウス）
   const capture = Element.prototype.setPointerCapture;
   if (!capture) return;
-  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; };
+  Element.prototype.setPointerCapture = function (id) { capture.call(this, id); finger = id; kind = down; };
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, (e) => {
-    if (finger === null) return;
+    if (finger === null) { if (type === 'pointerdown') down = e.pointerType; return; }
     if (e.pointerId === finger) { if (type === 'pointerup' || type === 'pointercancel') finger = null; return; }
-    if (type === 'pointerdown' && e.isPrimary) { finger = null; return; }   // 前の指は もう はなれている
+    if (type === 'pointerdown' && e.isPrimary && e.pointerType === kind) { finger = null; down = e.pointerType; return; }   // 前の指は もう はなれている（ペンのときの手のひらは無視する）
     e.stopImmediatePropagation();
   }, true);
 })();
